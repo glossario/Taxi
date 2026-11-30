@@ -408,7 +408,7 @@ function route() {
   if (page !== 'visao') UI.vx = null; // sair da tela expandida ao trocar de página
   route.page = page;
   ({ visao: renderVisao, agenda: renderAgenda, minhas: renderMinhas, painel: renderPainel, viagens: renderViagens, solicitacoes: renderTodas, motoristas: renderMotoristas,
-    grade: renderGrade, custos: renderCustos, historico: renderHistorico, cadastros: renderCadastros, aprovacoes: renderAprovacoes,
+    grade: renderGrade, custos: renderCustos, historico: renderHistorico, aprovacoes: renderAprovacoes,
     inicio: renderInicioTI, usuarios: renderUsuarios })[page](page);
 }
 window.addEventListener('hashchange', route);
@@ -421,8 +421,8 @@ const navDe = (u) => [...NAV[u.role], ...(u.gestor ? [['aprovacoes', 'Aprovaçõ
 const NAV = {
   colaborador: NAV_COLAB,
   facilities: NAV_FAC,
-  ti: [['inicio', 'Início'], ...NAV_FAC, ...NAV_COLAB, ['historico', 'Histórico'], ['usuarios', 'Usuários'], ['cadastros', 'Cadastros']],
-  // Admin Júnior: operação do dia a dia e Usuários só para consulta (sem Custos, Histórico e Cadastros)
+  ti: [['inicio', 'Início'], ...NAV_FAC, ...NAV_COLAB, ['historico', 'Histórico'], ['usuarios', 'Usuários']],
+  // Admin Júnior: operação do dia a dia e Usuários só para consulta (sem Custos e Histórico)
   ti_jr: [['inicio', 'Início'], ...NAV_FAC.filter(([k]) => k !== 'custos'), ...NAV_COLAB, ['usuarios', 'Usuários']],
 };
 // Ícones (traço, herdam a cor do texto)
@@ -488,9 +488,9 @@ function openAjuda() {
 const MARCA = (location.protocol === 'file:' || location.pathname.startsWith('/prototipo')) ? 'marca/' : '/prototipo/marca/';
 // Menu lateral: ícone e grupo de cada tela
 const NAV_ICO = { inicio: 'home', visao: 'grid', painel: 'list', viagens: 'route', solicitacoes: 'filter', motoristas: 'car', grade: 'clock', custos: 'money',
-  agenda: 'cal', minhas: 'user', aprovacoes: 'check', usuarios: 'users', historico: 'history', cadastros: 'cadastro' };
+  agenda: 'cal', minhas: 'user', aprovacoes: 'check', usuarios: 'users', historico: 'history' };
 const NAV_GRUPO = { visao: 'Operação', painel: 'Operação', viagens: 'Operação', solicitacoes: 'Operação', motoristas: 'Operação', grade: 'Operação', custos: 'Gestão',
-  agenda: 'Minhas viagens', minhas: 'Minhas viagens', aprovacoes: 'Minhas viagens', usuarios: 'Administração', historico: 'Administração', cadastros: 'Administração' };
+  agenda: 'Minhas viagens', minhas: 'Minhas viagens', aprovacoes: 'Minhas viagens', usuarios: 'Administração', historico: 'Administração' };
 const GRUPOS = ['', 'Operação', 'Gestão', 'Minhas viagens', 'Administração'];
 const Lado = {
   mini() { try { return localStorage.getItem('mobilab.menu') === 'mini'; } catch (e) { return false; } },
@@ -1919,27 +1919,6 @@ function renderHistorico(page) {
     : '<div class="empty">Sem eventos ainda. Aprove, recuse ou crie solicitações para ver a trilha.</div>'}</div>`);
 }
 
-function renderCadastros(page) {
-  const tbl = (head, rows) => `<div class="table-wrap"><table><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-  shell(page, `
-    <div class="page-head"><div><h1>Cadastros e parâmetros</h1><p>Mantidos pela TI / Administração do sistema, sem alteração de código (RF-19). Na simulação, apenas consulta.</p></div></div>
-    <p class="section-s">Grade e rotas: tela <a href="#grade">Grade e rotas</a> (editável pelo Facilities e pela TI). Motoristas: tela <a href="#motoristas">Motoristas</a> (cadastrados pelo Facilities).</p>
-    <div class="grid-2">
-      <div>
-        <section class="card" style="margin-bottom:16px"><h2 class="section-t">Veículos</h2><p class="section-s">Capacidades a validar com a frota (DEC-08)</p>
-          ${tbl(['Veículo', 'Placa', 'Tipo', 'Passageiros', 'Bagagem (pts)'], VEICULOS.map((v) => [`<b>${esc(v.nome)}</b>`, esc(v.placa), v.tipo === 'moto' ? 'Moto' : 'Carro', v.cap, v.bag]))}</section>
-      </div>
-      <div>
-        <section class="card"><h2 class="section-t">Parâmetros</h2>
-          ${tbl(['Parâmetro', 'Valor'], [
-            ['Antecedência — entre sites / táxi na cidade', '1 h'], ['Antecedência — intermunicipal', '48 h'], ['Antecedência — moto táxi', '<small>a definir (DEC-14)</small>'],
-            ['Expediente do Facilities', `${EXPEDIENTE[0]}–${EXPEDIENTE[1]} <small>(DEC-02)</small>`], ['Fora do expediente', '2º horário da próxima grade'],
-            ['Intervalo mínimo entre viagens (veículo/motorista)', `${DURACAO_MIN} min`], ['Vagas por horário da grade', `${CAP_PADRAO} (carro) · acima disso Spin até ${SLOT_CAP}`],
-            ['Bagagem (pontos)', Object.values(BAG).map((b) => `${esc(b.l.split(' ')[0])} ${b.p}`).join(' · ')]])}</section>
-      </div>
-    </div>`);
-}
-
 // ---------------- Viagens (envio ao motorista via WhatsApp) ----------------
 const VG_LABEL = { enviar: ['A enviar', 'st-analise'], enviada: ['Enviada', 'st-reagendada'], concluida: ['Concluída', 'st-concluida'], naorealizada: ['Não realizada', 'st-recusada'] };
 // custos=true: entram também os cancelamentos tardios (menos de ${CANCEL_MIN} min antes), que continuam cobrados
@@ -3304,7 +3283,7 @@ const TILES_TI = [
   ['solicitacoes', 'Solicitações', 'filter', 'Facilities'], ['motoristas', 'Motoristas', 'car', 'Facilities'], ['grade', 'Grade e rotas', 'clock', 'Facilities'],
   ['custos', 'Custos por setor', 'money', 'Facilities'], ['agenda', 'Agenda', 'cal', 'Colaborador'], ['minhas', 'Minhas solicitações', 'user', 'Colaborador'],
   ['aprovacoes', 'Aprovações', 'check', 'Gestor'], ['usuarios', 'Usuários', 'users', 'Administração'], ['historico', 'Histórico', 'history', 'Administração'],
-  ['cadastros', 'Cadastros e parâmetros', 'cadastro', 'Administração'], ['#ajuda', 'Ajuda', 'info', 'Administração'],
+  ['#ajuda', 'Ajuda', 'info', 'Administração'],
 ];
 function renderInicioTI(page) {
   const ok = navDe(S.user).map(([k]) => k);
