@@ -330,7 +330,7 @@ function newOsId() { S.seq.os += 1; return `OS-2026-${String(S.seq.os).padStart(
 // ---------------- Render base ----------------
 const app = () => $('#app');
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => { t.hidden = true; }, 3200); }
-function openModal(html) { const m = $('#modal'); delete m.dataset.fixo; $('.modal-card', m).innerHTML = html; m.hidden = false; }
+function openModal(html, largo) { const m = $('#modal'); delete m.dataset.fixo; $('.modal-card', m).classList.toggle('mc-largo', !!largo); $('.modal-card', m).innerHTML = html; m.hidden = false; }
 // Campo obrigatório: marca required e o CSS põe o asterisco vermelho no rótulo do campo
 function obrigatorios(ids) { ids.forEach((s) => { const e = $(s); if (e) { e.required = true; const f = e.closest('.f'); if (f) f.classList.add('obr'); } }); document.querySelectorAll('#modal .ret-box').forEach((b) => b.classList.add('obr'));
   $('#modal').dataset.fixo = '1'; // formulário de solicitação: só fecha em Cancelar ou Enviar (clicar fora ou Esc não fecha)
@@ -2255,6 +2255,126 @@ function gradeCanvas(texto) {
 }
 const pngDe = (cv) => new Promise((ok) => cv.toBlob(ok, 'image/png'));
 
+// ---------------- Grade para o grupo dos motoristas ----------------
+// O Facilities manda UMA imagem (tabela, como a planilha) no grupo do WhatsApp com todos os motoristas.
+// Cada motorista tem uma cor (sempre a mesma), para cada um achar as suas viagens.
+const PER_GRUPO = { manha: ['Manhã', 'viagens até 11:59'], dia: ['Dia inteiro', 'todas as viagens do dia'], abertas: ['Não realizadas', 'viagens do dia ainda não realizadas'] };
+const CORES_MOT = ['#f8cbad', '#d0cece', '#bdd7ee', '#c6e0b4', '#ffe699', '#d9c3e9', '#f4b6c2', '#b4e0dc', '#f9d9a6', '#c9c9f2'];
+const corMot = (id) => { const i = S.motoristas.findIndex((x) => x.id === id); return CORES_MOT[(i < 0 ? 0 : i) % CORES_MOT.length]; };
+const viagensGrupo = (data, per) => viagens().filter((v) => v.data === data
+  && (per === 'abertas' ? ['enviar', 'enviada'].includes(v.st) : v.st !== 'naorealizada')
+  && (per !== 'manha' || v.hora <= '11:59'));
+const linhasGrupo = (vs) => vs.flatMap((v) => v.rs.filter((r) => r.status !== 'cancelada').map((r) => {
+  const acomp = r.nomes && !/^n\/?a$/i.test(String(r.nomes).trim()) ? String(r.nomes).trim() : '';
+  return {
+    data: fmtDate(v.data), hora: r.hora, origem: siteName(r.origem).toUpperCase(), destino: siteName(r.destino).toUpperCase(),
+    pax: v.tipo === 'moto' ? '—' : String(r.pax || 1),
+    pass: v.tipo === 'moto' ? `Envio: ${r.item || 'itens'}` : (acomp ? `${r.nome} e ${acomp}` : r.nome),
+    cc: setorCurto(r.cc), mot: (mot(v.motorista) || {}).nome || '—', cor: corMot(v.motorista),
+  };
+})).sort((a, b) => a.hora.localeCompare(b.hora) || a.mot.localeCompare(b.mot));
+function grupoCanvas(data, per, ls) {
+  const FONTE = '"Nunito Sans", "Segoe UI", Arial, sans-serif', FZ = 24, RH = 50, PX = 18, M = 36, HT = 112, HH = 54, MAXW = 440;
+  const COLS = [['DATA', 'data'], ['HORÁRIO', 'hora'], ['ORIGEM', 'origem'], ['DESTINO', 'destino'], ['Nº PASSAGEIROS', 'pax'], ['PASSAGEIRO', 'pass'], ['CENTRO DE CUSTO', 'cc'], ['MOTORISTA', 'mot']];
+  const cv = document.createElement('canvas'), c = cv.getContext('2d');
+  const larg = COLS.map(([t, k]) => {
+    c.font = `800 ${FZ - 3}px ${FONTE}`; let w = c.measureText(t).width;
+    c.font = `${['mot', 'data', 'hora'].includes(k) ? 800 : 600} ${FZ}px ${FONTE}`; ls.forEach((l) => { w = Math.max(w, c.measureText(l[k]).width); });
+    return Math.min(Math.ceil(w) + 2 * PX, MAXW);
+  });
+  const W = Math.max(larg.reduce((a, b) => a + b, 0) + 2 * M, 1000);
+  const H = HT + M / 2 + HH + ls.length * RH + 70;
+  cv.width = W; cv.height = H;
+  const corta = (t, w) => { if (c.measureText(t).width <= w) return t; while (t.length > 1 && c.measureText(t + '…').width > w) t = t.slice(0, -1); return t + '…'; };
+  c.fillStyle = '#ffffff'; c.fillRect(0, 0, W, H);
+  c.fillStyle = '#343936'; c.fillRect(0, 0, W, HT);
+  c.fillStyle = '#73bc25'; c.fillRect(0, HT - 8, W, 8);
+  const d = at(data, '12:00');
+  c.textBaseline = 'middle'; c.textAlign = 'left';
+  c.fillStyle = '#ffffff'; c.font = `800 36px ${FONTE}`; c.fillText(`Grade de viagens · ${PER_GRUPO[per][0]}`, M, 42);
+  c.fillStyle = '#c9cfcb'; c.font = `600 24px ${FONTE}`; c.fillText(`${DIAS[d.getDay()]}, ${fmtDate(data)} · Mobilab · Facilities Natulab`, M, 80);
+  let y = HT + M / 2, x = M;
+  // cabeçalho da tabela
+  COLS.forEach(([t], i) => {
+    c.fillStyle = '#73bc25'; c.fillRect(x, y, larg[i], HH);
+    c.fillStyle = '#ffffff'; c.font = `800 ${FZ - 3}px ${FONTE}`; c.textAlign = 'center'; c.fillText(t, x + larg[i] / 2, y + HH / 2);
+    x += larg[i];
+  });
+  y += HH;
+  ls.forEach((l, n) => {
+    x = M;
+    COLS.forEach(([, k], i) => {
+      c.fillStyle = k === 'mot' ? l.cor : (k === 'data' || k === 'hora') ? '#e2efda' : (n % 2 ? '#f6f8f5' : '#ffffff');
+      c.fillRect(x, y, larg[i], RH);
+      c.strokeStyle = '#cfd5d0'; c.lineWidth = 1; c.strokeRect(x + 0.5, y + 0.5, larg[i] - 1, RH - 1);
+      c.fillStyle = '#1f2a1a'; c.font = `${k === 'mot' || k === 'data' || k === 'hora' ? 800 : 600} ${FZ}px ${FONTE}`; c.textAlign = 'center';
+      c.fillText(corta(String(l[k]), larg[i] - 2 * PX), x + larg[i] / 2, y + RH / 2 + 1);
+      x += larg[i];
+    });
+    y += RH;
+  });
+  c.textAlign = 'left'; c.fillStyle = '#6b7280'; c.font = `600 20px ${FONTE}`;
+  const agora = new Date();
+  c.fillText(`${ls.length} ${ls.length === 1 ? 'viagem' : 'viagens'} · gerado em ${fmtDate(ymd(agora))} às ${pad(agora.getHours())}:${pad(agora.getMinutes())}`, M, y + 36);
+  return cv;
+}
+function openGradeGrupo() {
+  const hoje = ymd(new Date());
+  const st = openGradeGrupo.st || (openGradeGrupo.st = { data: hoje, per: new Date().getHours() < 12 ? 'manha' : 'abertas', marcar: true });
+  const vs = viagensGrupo(st.data, st.per), ls = linhasGrupo(vs);
+  const novas = vs.filter((v) => v.st === 'enviar');
+  const cv = ls.length ? grupoCanvas(st.data, st.per, ls) : null;
+  openModal(`
+    <h3>${ico('send', 20)} Grade para o grupo dos motoristas</h3>
+    <p class="sub">Uma imagem com as viagens do dia, uma cor por motorista, para enviar no grupo do WhatsApp.</p>
+    <div class="form-grid">
+      <div class="f"><label for="gg_data">Dia</label><input id="gg_data" type="date" value="${st.data}"></div>
+      <div class="f"><label>Período</label><div class="seg" id="gg_per">${Object.entries(PER_GRUPO).map(([k, [l, d]]) => `<button type="button" class="seg-b${st.per === k ? ' on' : ''}" data-p="${k}" title="${d}">${l}</button>`).join('')}</div>
+        <small>${esc(PER_GRUPO[st.per][1])}</small></div>
+    </div>
+    ${cv ? `<div class="gg-prev"><img src="${cv.toDataURL('image/png')}" alt="Prévia da grade para o grupo"></div>` : '<div class="empty">Nenhuma viagem neste dia e período.</div>'}
+    ${cv && novas.length ? `<label class="check" style="margin-top:12px"><input type="checkbox" id="gg_mk" ${st.marcar ? 'checked' : ''}> <span>Ao enviar, marcar ${novas.length === 1 ? '1 viagem' : `${novas.length} viagens`} como <b>Enviada</b> e mandar a confirmação por e-mail aos colaboradores</span></label>` : ''}
+    <div class="modal-acts"><button class="btn" id="cx">Fechar</button>
+      ${cv ? `<button class="btn" id="ggb">${ico('download', 16)} Baixar imagem</button><button class="btn green" id="ggw">${ico('send', 16)} Enviar no grupo</button>` : ''}</div>`, true);
+  $('#cx').onclick = () => { closeModal(); route(); };
+  $('#gg_data').onchange = (e) => { if (e.target.value) { st.data = e.target.value; openGradeGrupo(); } };
+  document.querySelectorAll('#gg_per [data-p]').forEach((b) => { b.onclick = () => { st.per = b.dataset.p; openGradeGrupo(); }; });
+  if (!cv) return;
+  if ($('#gg_mk')) $('#gg_mk').onchange = (e) => { st.marcar = e.target.checked; };
+  const nomeArq = `grade-grupo-${st.data}-${st.per}.png`;
+  const marcar = () => {
+    let n = 0;
+    if (novas.length && st.marcar) {
+      const ts = nowStamp();
+      novas.forEach((v) => { const reenvio = v.rs.some((r) => r.wpp); v.rs.forEach((r) => { r.wpp = ts; }); n += emailConfirmacao(v, reenvio).length; });
+    }
+    audit('Grade enviada ao grupo dos motoristas (WhatsApp)', vs.flatMap((v) => v.rs.map((r) => r.id)).join(', '), '', `${fmtDate(st.data)} · ${PER_GRUPO[st.per][0]} · ${ls.length} viagem(ns)`);
+    save();
+    return n;
+  };
+  const fim = (msg, n) => { closeModal(); route(); toast(msg); if (n) setTimeout(() => toast(`E-mail de confirmação para ${n} colaborador${n > 1 ? 'es' : ''}.`), 4500); };
+  $('#ggb').onclick = async () => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(await pngDe(cv)); a.download = nomeArq; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  };
+  // Enviar no grupo: no celular abre o compartilhar (escolher o WhatsApp e o grupo);
+  // no computador copia a imagem e abre o WhatsApp para colar no grupo (Ctrl+V).
+  $('#ggw').onclick = async () => {
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare) {
+      const arq = new File([await pngDe(cv)], nomeArq, { type: 'image/png' });
+      if (navigator.canShare({ files: [arq] })) {
+        try { await navigator.share({ files: [arq] }); } catch (e) { if (e.name === 'AbortError') return; }
+        fim('Grade enviada ao grupo.', marcar()); return;
+      }
+    }
+    let copiou = false;
+    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngDe(cv) })]); copiou = true; } catch (e) { /* sem permissão: baixa o arquivo */ }
+    if (!copiou) { const a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = nomeArq; a.click(); }
+    window.open('https://web.whatsapp.com/', '_blank', 'noopener');
+    fim(copiou ? 'Imagem copiada: abra o grupo dos motoristas, cole com Ctrl+V e envie.' : 'Imagem baixada: anexe no grupo dos motoristas e envie.', marcar());
+  };
+}
+
 function openGradeMotorista() {
   const hoje = ymd(new Date());
   const st = openGradeMotorista.st || (openGradeMotorista.st = { data: hoje, per: new Date().getHours() < 12 ? 'manha' : 'tarde', mot: '' });
@@ -2431,6 +2551,7 @@ function renderViagens(page) {
     <div class="pg-head">
       <div><h1>Viagens</h1><p>Organize os deslocamentos. Acompanhe cada chegada.</p></div>
       <div class="vj-hd"><div class="vj-data">${ico('cal', 15)}<span>${DIAS[agora.getDay()]}${isWeekday(agora) ? '-feira' : ''}, ${agora.getDate()} de ${MESES[agora.getMonth()]}</span><i></i><span>${agora.getFullYear()}</span></div>
+        <button class="btn green" id="vgrupo">${ico('send', 16)} Grade para o grupo</button>
         ${GRADE_MOTORISTA ? `<button class="btn green" id="vgrade">${ico('send', 16)} Enviar grade ao motorista</button>` : ''}</div>
     </div>
     <div class="vj-kpis">
@@ -2454,6 +2575,7 @@ function renderViagens(page) {
   document.querySelectorAll('[data-f]').forEach((b) => { b.onclick = () => { renderViagens.f = b.dataset.f; route(); }; });
   $('#vper').onchange = (e) => { renderViagens.per = e.target.value; route(); };
   if (GRADE_MOTORISTA) $('#vgrade').onclick = () => openGradeMotorista();
+  $('#vgrupo').onclick = () => openGradeGrupo();
   $('#vtp').onchange = (e) => { renderViagens.tp = e.target.value; route(); };
   const filtra = () => {
     const q = ($('#vq').value || '').trim().toLowerCase();

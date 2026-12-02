@@ -363,6 +363,9 @@ td small { color: var(--muted); display: block; }
 .modal-card { background: var(--white); border-radius: var(--radius); width: min(620px, 100%); padding: 22px; box-shadow: var(--shadow); }
 .modal-card h3 { margin: 0 0 4px; color: var(--navy); font-size: 22px; font-weight: 900; }
 .modal-card .sub { color: var(--muted); margin: 0 0 16px; font-size: 14px; }
+.modal-card.mc-largo { width: min(1100px, 100%); }
+.gg-prev { margin-top: 14px; max-height: 58vh; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.gg-prev img { display: block; width: 100%; height: auto; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
 .form-grid .full { grid-column: 1 / -1; }
 @media (max-width: 560px) { .form-grid { grid-template-columns: 1fr; } }
