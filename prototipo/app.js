@@ -110,7 +110,7 @@ const cargaPts = (r) => (r.tipo === 'moto' ? ITEM_TAM[r.tam].p * r.vol : 0);
 const resumo = (r) => (r.tipo === 'moto' ? `${r.vol}× ${r.item} (${tamCurto(r.tam)})` : `${r.pax} pax · ${bagCurto(r)}`);
 const veic = (id) => VEICULOS.find((v) => v.id === id);
 const mot = (id) => S.motoristas.find((m) => m.id === id);
-const fmtFone = (d) => (d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d);
+const fmtFone = (d) => (!d ? '—' : d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d);
 // Avatar: iniciais e, no sistema, a foto de perfil do Entra ID por cima (se não houver foto, ficam as iniciais)
 const avatar = (nome, email, cls = '') => `<span class="avatar${cls ? ` ${cls}` : ''}">${esc(initials(nome || email || '?'))}${window.MOBILAB_API && email
   ? `<img class="av-foto" src="/api/foto?v=2&e=${encodeURIComponent(String(email).toLowerCase())}" alt="" loading="lazy" decoding="async">` : ''}</span>`;
@@ -2545,12 +2545,11 @@ function renderViagens(page) {
         </div>` : ''}
       </div>
       <footer class="vj-f">
-        <span class="vj-st">${v.rs[0].wpp ? `<span class="ok">${ico('check', 14)} Enviada por WhatsApp · ${esc(quando(v.rs[0].wpp))}</span>` : `<span class="warn">${ico('clock', 14)} Ainda não enviada ao motorista</span>`}
+        <span class="vj-st">${v.rs[0].wpp ? `<span class="ok">${ico('check', 14)} Enviada por WhatsApp · ${esc(quando(v.rs[0].wpp))}</span>` : `<span class="warn">${ico('clock', 14)} Ainda não enviada no grupo (Grade para o grupo)</span>`}
           ${mails.length ? `<span class="ok">${ico('mail', 14)} E-mail para ${esc(mails.join(', '))}</span>` : ''}
           ${v.rs.some((r) => r.motivo && v.st === 'naorealizada') ? `<span class="bad">${esc(v.rs[0].motivo)}</span>` : ''}</span>
         ${aberta ? `<span class="vj-acts">
           <button class="vj-lnk nr">Não realizada</button>
-          <button class="vj-out wpp">${ico('send', 15)} ${v.st === 'enviada' ? 'Reenviar' : 'Enviar ao motorista'}</button>
           <button class="vj-ok fim">${ico('check', 15)} Concluir viagem</button></span>` : ''}
       </footer>
     </article>`;
@@ -2617,8 +2616,7 @@ function renderViagens(page) {
   document.querySelectorAll('.vj-aj').forEach((b) => { b.onclick = () => { renderViagens.ajuste = renderViagens.ajuste === b.dataset.k ? null : b.dataset.k; abertos.add(b.dataset.k); route(); }; });
   document.querySelectorAll('.vj').forEach((g) => {
     const v = list[Number(g.dataset.i)];
-    const w = $('.wpp', g), fim = $('.fim', g), nr = $('.nr', g);
-    if (w) w.onclick = () => openWpp(v);
+    const fim = $('.fim', g), nr = $('.nr', g);
     g.querySelectorAll('.falta').forEach((b) => {
       b.onclick = () => {
         const r = v.rs.find((x) => x.id === b.dataset.id);
@@ -2674,7 +2672,7 @@ const futurasAtivas = (pred) => S.reqs.filter((r) => ['gestor', 'analise', 'conf
 function renderMotoristas(page) {
   const list = [...S.motoristas].sort((a, b) => (b.ativo - a.ativo) || a.nome.localeCompare(b.nome));
   shell(page, `
-    <div class="page-head"><div><h1>Motoristas</h1><p>Cadastro do Facilities. O WhatsApp é usado para enviar as viagens — motoristas não acessam o sistema.</p></div>
+    <div class="page-head"><div><h1>Motoristas</h1><p>Cadastro do Facilities. As viagens vão para o grupo do WhatsApp — motoristas não acessam o sistema.</p></div>
       <button class="btn green" id="novo">+ Novo motorista</button></div>
     <div class="card table-wrap"><table><thead><tr><th>Nome</th><th>Tipo</th><th>Veículo</th><th>WhatsApp</th><th>Situação</th><th>Próximas viagens</th><th></th></tr></thead><tbody>
       ${list.map((m) => `<tr><td><b>${esc(m.nome)}</b></td><td>${m.tipo === 'moto' ? 'Motociclista' : 'Motorista (carro)'}</td><td>${veicDoMot(m) ? `<b>${esc(veicTxt(veicDoMot(m)))}</b><small>${esc(veicDoMot(m).placa)}</small>` : '<small>Sem veículo fixo</small>'}</td><td>${esc(fmtFone(m.fone))}</td>
@@ -2704,11 +2702,11 @@ function openMotorista(id) {
   const opV = (tipo, sel) => `<option value="">— Sem veículo fixo —</option>${VEICULOS.filter((v) => v.tipo === tipo).map((v) => `<option value="${v.id}" ${v.id === sel ? 'selected' : ''}>${esc(veicTxt(v))} · ${esc(v.placa)}</option>`).join('')}`;
   openModal(`
     <h3>${id ? 'Editar motorista' : 'Novo motorista'}</h3>
-    <p class="sub">Dados usados para atribuir viagens e enviar pelo WhatsApp.</p>
+    <p class="sub">Dados usados para atribuir viagens. O WhatsApp é opcional — as viagens vão para o grupo.</p>
     <div class="form-grid">
       <div class="f full"><label for="mn">Nome</label><input id="mn" value="${esc(m.nome)}"></div>
       <div class="f"><label for="mt">Tipo</label><select id="mt"><option value="carro" ${m.tipo === 'carro' ? 'selected' : ''}>Motorista (carro)</option><option value="moto" ${m.tipo === 'moto' ? 'selected' : ''}>Motociclista</option></select></div>
-      <div class="f"><label for="mf">WhatsApp (com DDD)</label><input id="mf" inputmode="tel" placeholder="(75) 99999-0000" value="${esc(m.fone ? fmtFone(m.fone) : '')}"></div>
+      <div class="f"><label for="mf">WhatsApp (com DDD) <span class="opt">(opcional)</span></label><input id="mf" inputmode="tel" placeholder="(75) 99999-0000" value="${esc(m.fone ? fmtFone(m.fone) : '')}"></div>
       <div class="f full"><label for="mv">Veículo que usa</label><select id="mv">${opV(m.tipo, m.veiculo)}</select><small>Ao escolher este motorista na confirmação de viagens, o veículo já vem selecionado.</small></div>
     </div>
     <div id="mmsg"></div>
@@ -2721,8 +2719,8 @@ function openMotorista(id) {
     if (fone.length === 13 && fone.startsWith('55')) fone = fone.slice(2);
     const msg = $('#mmsg');
     if (!nome) { msg.innerHTML = '<div class="msg-box bad">Informe o nome.</div>'; return; }
-    if (fone.length < 10 || fone.length > 11) { msg.innerHTML = '<div class="msg-box bad">WhatsApp inválido: informe DDD + número (10 ou 11 dígitos).</div>'; return; }
-    const dup = S.motoristas.find((x) => x.fone === fone && x.id !== id);
+    if (fone && (fone.length < 10 || fone.length > 11)) { msg.innerHTML = '<div class="msg-box bad">WhatsApp inválido: informe DDD + número (10 ou 11 dígitos).</div>'; return; }
+    const dup = fone && S.motoristas.find((x) => x.fone === fone && x.id !== id);
     if (dup) { msg.innerHTML = `<div class="msg-box bad">Este número já está cadastrado para ${esc(dup.nome)}.</div>`; return; }
     if (id && tipo !== m.tipo && futurasAtivas((r) => r.motorista === id && r.status !== 'analise').length) {
       msg.innerHTML = '<div class="msg-box bad">Há viagens futuras atribuídas — não é possível mudar o tipo agora.</div>'; return;
