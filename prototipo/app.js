@@ -2264,13 +2264,20 @@ const corMot = (id) => { const i = S.motoristas.findIndex((x) => x.id === id); r
 const viagensGrupo = (data, per) => viagens().filter((v) => v.data === data
   && (per === 'abertas' ? ['enviar', 'enviada'].includes(v.st) : v.st !== 'naorealizada')
   && (per !== 'manha' || v.hora <= '11:59'));
+// Centro de custo na grade do grupo: os setores de quem vai na viagem (quem viaja + acompanhantes), sem repetir.
+// O setor de quem viaja vem do cadastro (o pedido feito por outra pessoa guarda o centro de custo de quem pediu).
+const setoresViagem = (r) => {
+  const setor = (email, cc) => { const p = email && (UI.colegas || []).find((x) => x.email === email); return setorCurto((p && p.cc) || cc); };
+  const lista = [setor(r.email, r.cc), ...(r.acomp || []).map((a) => setor(a.email, a.cc))].filter((x) => x && x !== '—');
+  return [...new Set(lista)].join(', ') || setorCurto(r.cc);
+};
 const linhasGrupo = (vs) => vs.flatMap((v) => v.rs.filter((r) => r.status !== 'cancelada').map((r) => {
   const acomp = r.nomes && !/^n\/?a$/i.test(String(r.nomes).trim()) ? String(r.nomes).trim() : '';
   return {
     data: fmtDate(v.data), hora: r.hora, origem: siteName(r.origem).toUpperCase(), destino: siteName(r.destino).toUpperCase(),
     pax: v.tipo === 'moto' ? '—' : String(r.pax || 1),
     pass: v.tipo === 'moto' ? `Envio: ${r.item || 'itens'}` : (acomp ? `${r.nome} e ${acomp}` : r.nome),
-    cc: setorCurto(r.cc), mot: (mot(v.motorista) || {}).nome || '—', cor: corMot(v.motorista),
+    cc: setoresViagem(r), mot: (mot(v.motorista) || {}).nome || '—', cor: corMot(v.motorista),
   };
 })).sort((a, b) => a.hora.localeCompare(b.hora) || a.mot.localeCompare(b.mot));
 function grupoCanvas(data, per, ls) {
@@ -2280,10 +2287,22 @@ function grupoCanvas(data, per, ls) {
   const larg = COLS.map(([t, k]) => {
     c.font = `800 ${FZ - 3}px ${FONTE}`; let w = c.measureText(t).width;
     c.font = `${['mot', 'data', 'hora'].includes(k) ? 800 : 600} ${FZ}px ${FONTE}`; ls.forEach((l) => { w = Math.max(w, c.measureText(l[k]).width); });
-    return Math.min(Math.ceil(w) + 2 * PX, MAXW);
+    return Math.min(Math.ceil(w) + 2 * PX, ['origem', 'destino', 'pass', 'cc'].includes(k) ? 360 : MAXW);
   });
   const W = Math.max(larg.reduce((a, b) => a + b, 0) + 2 * M, 1000);
-  const H = HT + M / 2 + HH + ls.length * RH + 70;
+  // origem, destino, passageiro e centro de custo quebram a linha (nada fica cortado); as outras colunas cortam com reticências
+  const QUEBRA = ['origem', 'destino', 'pass', 'cc'], LH = 30;
+  const quebra = (txt, w) => {
+    const out = []; let cur = '';
+    String(txt).split(' ').forEach((p) => { const x = cur ? `${cur} ${p}` : p; if (c.measureText(x).width > w && cur) { out.push(cur); cur = p; } else cur = x; });
+    out.push(cur); return out;
+  };
+  const celulas = ls.map((l) => COLS.map(([, k], i) => {
+    c.font = `${['mot', 'data', 'hora'].includes(k) ? 800 : 600} ${FZ}px ${FONTE}`;
+    return QUEBRA.includes(k) ? quebra(l[k], larg[i] - 2 * PX) : [String(l[k])];
+  }));
+  const alturas = celulas.map((cs) => Math.max(RH, Math.max(...cs.map((x) => x.length)) * LH + 20));
+  const H = HT + M / 2 + HH + alturas.reduce((a, b) => a + b, 0) + 70;
   cv.width = W; cv.height = H;
   const corta = (t, w) => { if (c.measureText(t).width <= w) return t; while (t.length > 1 && c.measureText(t + '…').width > w) t = t.slice(0, -1); return t + '…'; };
   c.fillStyle = '#ffffff'; c.fillRect(0, 0, W, H);
@@ -2303,22 +2322,25 @@ function grupoCanvas(data, per, ls) {
   y += HH;
   ls.forEach((l, n) => {
     x = M;
+    const rh = alturas[n];
     COLS.forEach(([, k], i) => {
       c.fillStyle = k === 'mot' ? l.cor : (k === 'data' || k === 'hora') ? '#e2efda' : (n % 2 ? '#f6f8f5' : '#ffffff');
-      c.fillRect(x, y, larg[i], RH);
-      c.strokeStyle = '#cfd5d0'; c.lineWidth = 1; c.strokeRect(x + 0.5, y + 0.5, larg[i] - 1, RH - 1);
+      c.fillRect(x, y, larg[i], rh);
+      c.strokeStyle = '#cfd5d0'; c.lineWidth = 1; c.strokeRect(x + 0.5, y + 0.5, larg[i] - 1, rh - 1);
       c.fillStyle = '#1f2a1a'; c.font = `${k === 'mot' || k === 'data' || k === 'hora' ? 800 : 600} ${FZ}px ${FONTE}`; c.textAlign = 'center';
-      c.fillText(corta(String(l[k]), larg[i] - 2 * PX), x + larg[i] / 2, y + RH / 2 + 1);
+      const lin = celulas[n][i], y0 = y + rh / 2 - ((lin.length - 1) * LH) / 2 + 1;
+      lin.forEach((tx, j) => c.fillText(QUEBRA.includes(k) ? tx : corta(tx, larg[i] - 2 * PX), x + larg[i] / 2, y0 + j * LH));
       x += larg[i];
     });
-    y += RH;
+    y += rh;
   });
   c.textAlign = 'left'; c.fillStyle = '#6b7280'; c.font = `600 20px ${FONTE}`;
   const agora = new Date();
   c.fillText(`${ls.length} ${ls.length === 1 ? 'viagem' : 'viagens'} · gerado em ${fmtDate(ymd(agora))} às ${pad(agora.getHours())}:${pad(agora.getMinutes())}`, M, y + 36);
   return cv;
 }
-function openGradeGrupo() {
+async function openGradeGrupo() {
+  if (!UI.colegas) { try { await colegas(); } catch (e) { /* sem a lista: usa o centro de custo gravado na solicitação */ } }
   const hoje = ymd(new Date());
   const st = openGradeGrupo.st || (openGradeGrupo.st = { data: hoje, per: new Date().getHours() < 12 ? 'manha' : 'abertas', marcar: true });
   const vs = viagensGrupo(st.data, st.per), ls = linhasGrupo(vs);
