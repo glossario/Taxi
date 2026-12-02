@@ -49,7 +49,11 @@ const AD_GESTORES = {
 };
 const gestorDe = (cc) => { const g = AD_GESTORES[String(cc || '').slice(0, 4)] || ['Gestor imediato', 'gestor']; return { nome: g[0], email: `${g[1]}@natulab.com.br` }; };
 // Aprovação do gestor imediato: somente táxi intermunicipal (decisão do dono, 16/11).
-const precisaGestor = (r) => r.tipo === 'inter';
+// Viagem retroativa (já realizada: fora do expediente ou emergência) sempre passa pela aprovação do gestor.
+const precisaGestor = (r) => r.tipo === 'inter' || !!r.retro;
+const RETRO_MOTIVOS = ['Fora do expediente', 'Emergência'];
+const RETRO_DIAS = 45;
+const retroTxt = (r) => (r.retro ? `Viagem retroativa — ${r.retro.motivo}` : '');
 const chefeDe = () => (S.user && S.user.chefe && S.user.chefe.email ? S.user.chefe : gestorDe(S.user.cc));
 const VEICULOS = [
   { id: 'V1', nome: 'Chevrolet Spin', placa: 'RFA-1A23', tipo: 'carro', cap: 6, bag: 6 },
@@ -350,10 +354,11 @@ function confirmarRegistro(precisa, tok) {
         <div class="f obr"><label for="cf_motivo">Motivo da alteração</label><textarea class="input" id="cf_motivo" rows="3" maxlength="500" required placeholder="Ex.: horário corrigido a pedido do colaborador"></textarea></div>` : ''}
       ${assinar.length ? `<div class="cf-box cf-ass"><b>${esc(quem)}</b> assina:<ul>${assinar.map((x) => `<li><b>${esc(x.significado)}</b> — ${esc(x.ref)}</li>`).join('')}</ul>
         <small>Esta assinatura eletrônica equivale à sua assinatura manuscrita e fica gravada no registro com seu nome, data, hora e significado.</small></div>
-        ${precisa.metodo === 'senha' ? '<div class="f obr"><label for="cf_senha">Senha da conta do Mobilab</label><input class="input" id="cf_senha" type="password" autocomplete="current-password" required></div>'
-          : '<p class="section-s">Ao confirmar, a Microsoft vai pedir sua senha de novo numa janela.</p>'}` : ''}
+        ${precisa.metodo === 'confirmar' ? `<p class="section-s">Você já confirmou sua identidade neste turno${precisa.desde ? ` (às ${esc(precisa.desde)})` : ''}. Basta confirmar para assinar.</p>`
+          : precisa.metodo === 'senha' ? '<div class="f obr"><label for="cf_senha">Senha da conta do Mobilab</label><input class="input" id="cf_senha" type="password" autocomplete="current-password" required></div>'
+          : '<p class="section-s">Ao confirmar, a Microsoft vai pedir sua senha de novo numa janela. Depois, pelas próximas 8 horas, as assinaturas pedem só a confirmação.</p>'}` : ''}
       <div id="cf_msg"></div>
-      <div class="modal-acts"><button class="btn" id="cf_nao">Cancelar</button><button class="btn green" id="cf_sim">${assinar.length ? 'Assinar e confirmar' : 'Confirmar alteração'}</button></div></div>`;
+      <div class="modal-acts"><button class="btn" id="cf_nao">Cancelar</button><button class="btn green" id="cf_sim">${assinar.length ? (precisa.metodo === 'confirmar' ? 'Confirmo e assino' : 'Assinar e confirmar') : 'Confirmar alteração'}</button></div></div>`;
     document.body.appendChild(ov);
     const fim = (v) => { window.removeEventListener('message', ouvir); ov.remove(); resolve(v); };
     const erro = (t) => { $('#cf_msg', ov).innerHTML = `<div class="msg-box bad">${esc(t)}</div>`; $('#cf_sim', ov).disabled = false; };
@@ -369,6 +374,7 @@ function confirmarRegistro(precisa, tok) {
       motivo = mud.length ? $('#cf_motivo', ov).value.trim() : '';
       if (mud.length && motivo.length < 5) { erro('Descreva o motivo (pelo menos 5 caracteres).'); $('#cf_motivo', ov).focus(); return; }
       if (!assinar.length) { fim({ motivo, assinatura: '' }); return; }
+      if (precisa.metodo === 'confirmar') { fim({ motivo, assinatura: 'confirmo' }); return; }
       $('#cf_sim', ov).disabled = true;
       if (precisa.metodo === 'senha') {
         try {
@@ -1286,6 +1292,8 @@ function openAvulsa() {
     <h3>Solicitação avulsa</h3>
     <p class="sub">Táxi na cidade, intermunicipal ou moto táxi.</p>
     <form class="form-grid">
+      <div class="f full"><label class="check"><input type="checkbox" id="rtr"> <span><b>Viagem já realizada (retroativa)</b> — fora do expediente ou emergência. Vai para a aprovação do gestor e depois para o Facilities contabilizar.</span></label></div>
+      <div class="f full" id="rtrm" hidden><label for="rtmo">Motivo da viagem retroativa</label><select id="rtmo"><option value="">Escolha…</option>${RETRO_MOTIVOS.map((m) => `<option>${esc(m)}</option>`).join('')}</select></div>
       ${campoSolicitante()}
       <div class="f full"><label for="tp">Tipo</label><select id="tp">
         <option value="cidade">Táxi na cidade (antecedência mín. 1 h)</option>
@@ -1315,13 +1323,21 @@ function openAvulsa() {
     document.querySelectorAll('.c-moto').forEach((e) => { e.hidden = !moto; });
     document.querySelectorAll('.c-carro').forEach((e) => { e.hidden = moto; });
     $('#hrl').textContent = moto ? 'Horário de retirada' : 'Horário de embarque';
-    $('#gnote').hidden = $('#tp').value !== 'inter';
+    const retro = $('#rtr').checked;
+    $('#gnote').hidden = $('#tp').value !== 'inter' && !retro;
+    $('#rtrm').hidden = !retro;
+    document.querySelectorAll('.ret-box').forEach((e) => { if (retro) e.hidden = true; }); // retroativa: cada trecho é um registro
+    $('#tp').querySelector('option[value="moto"]').disabled = retro;
+    if (retro && $('#tp').value === 'moto') $('#tp').value = 'cidade';
+    $('#dt').min = retro ? ymd(addDays(new Date(), -RETRO_DIAS)) : minDate;
+    $('#dt').max = retro ? ymd(new Date()) : '';
+    $('#exc').hidden = true;
     syncARet();
   };
   $('#rvo').innerHTML = siteOptions('MED');
   let rvoTocado = false;
   function syncARet() {
-    const m = modoRet(), moto = $('#tp').value === 'moto';
+    const m = modoRet(), moto = $('#tp').value === 'moto' || ($('#rtr') && $('#rtr').checked);
     showRet(m, moto);
     if (moto || m === 'nao') return;
     if (!rvoTocado) $('#rvo').value = $('#og').value; // padrão: voltar para onde embarcou
@@ -1340,6 +1356,7 @@ function openAvulsa() {
   const syncOutro = () => PARES.forEach(([s, t]) => { $(t).hidden = $(s).value !== 'OUTRO'; });
   const valLoc = (s, t) => ($(s).value === 'OUTRO' ? $(t).value.trim() : $(s).value);
   $('#tp').onchange = () => { syncTipo(); $('#exc').hidden = true; $('#avmsg').innerHTML = ''; };
+  $('#rtr').onchange = () => { if ($('#rtr').checked) { $('#dt').value = ymd(new Date()); $('#hr').value = ''; document.querySelector('input[name="rm"][value="nao"]')?.click(); } syncTipo(); $('#avmsg').innerHTML = ''; };
   PARES.forEach(([s]) => { $(s).onchange = () => { syncOutro(); syncARet(); }; });
   $('#cx').onclick = closeModal;
   const quem = ligarSolicitante((p) => { $('#gnome').textContent = (p.aprovador && p.aprovador.nome) || 'a liderança'; });
@@ -1372,8 +1389,10 @@ function openAvulsa() {
       const bag = $('#bg').value.trim() || 'N/A'; // apagou: fica N/A
       campos = { origem, destino, pax, bag };
     }
+    const retro = $('#rtr').checked, retroMot = $('#rtmo').value;
+    if (retro && !retroMot) return bad('Escolha o motivo da viagem retroativa.');
     let ret = null;
-    const modo = tipo === 'moto' ? 'nao' : modoRet();
+    const modo = tipo === 'moto' || retro ? 'nao' : modoRet();
     if (modo !== 'nao') {
       const volta = valLoc('#rvo', '#rvot');
       if (!volta) return bad('Informe para onde voltar.');
@@ -1387,8 +1406,11 @@ function openAvulsa() {
       }
     }
     const diffMin = (at(data, hora) - new Date()) / 60000;
-    if (diffMin < 0) { msg.innerHTML = '<div class="msg-box bad">Data/horário no passado.</div>'; return; }
-    const need = ANTEC_MIN[tipo];
+    if (retro) {
+      if (diffMin >= 0) return bad('Viagem retroativa: informe a data e o horário em que a viagem já aconteceu.');
+      if (data < ymd(addDays(new Date(), -RETRO_DIAS))) return bad(`Viagem retroativa: só até ${RETRO_DIAS} dias atrás.`);
+    } else if (diffMin < 0) { msg.innerHTML = '<div class="msg-box bad">Data/horário no passado.</div>'; return; }
+    const need = retro ? null : ANTEC_MIN[tipo];
     let excecao = false;
     if (need != null && diffMin < need) {
       if (!$('#exck').checked) {
@@ -1403,10 +1425,11 @@ function openAvulsa() {
       just, status: 'analise', veiculo: null, motorista: null, os: null, excecao, motivo: '', criado: nowStamp(),
     };
     if (ret && ret.bv) { r.bv = ret.bv; ret = null; } // bate-volta avulso = uma corrida só (motorista aguarda)
+    if (retro) r.retro = { motivo: retroMot, registrado: nowStamp() };
     if (precisaGestor(r)) Object.assign(r, { status: 'gestor', gestor: { ...(pes.aprovador && pes.aprovador.email ? pes.aprovador : chefeDe()) }, aprovPedido: nowStamp() });
     S.reqs.push(r);
     if (r.gestor) pedirAprovacao(r);
-    audit('Solicitação criada', r.id, '', `${TIPOS[tipo]} ${fmtDT(data, hora)}${excecao ? ' · EXCEÇÃO de prazo' : ''}`);
+    audit('Solicitação criada', r.id, '', `${TIPOS[tipo]} ${fmtDT(data, hora)}${excecao ? ' · EXCEÇÃO de prazo' : ''}${retro ? ` · RETROATIVA (${retroMot})` : ''}`);
     if (ret) {
       const r2 = { ...r, id: newReqId(), data: ret.data, hora: ret.hora, origem: r.destino, destino: ret.volta, excecao: false, perna: 'volta', par: r.id };
       Object.assign(r, { perna: 'ida', par: r2.id });
@@ -1432,7 +1455,7 @@ function openDetalhe(id) {
   const par = parDe(r);
   openModal(`
     <h3>${esc(r.id)} ${pill(r.status)}</h3>
-    <p class="sub">${esc(TIPOS[r.tipo])}${pernaTxt(r) ? ` · <b>${pernaTxt(r)}${r.bv && r.perna ? ' (bate-volta)' : ''}</b>` : ''}${r.excecao ? ' · <b>exceção de prazo</b>' : ''} · criada em ${esc(r.criado)}</p>
+    <p class="sub">${esc(TIPOS[r.tipo])}${pernaTxt(r) ? ` · <b>${pernaTxt(r)}${r.bv && r.perna ? ' (bate-volta)' : ''}</b>` : ''}${r.excecao ? ' · <b>exceção de prazo</b>' : ''}${r.retro ? ` · <b>${esc(retroTxt(r))}</b>` : ''} · criada em ${esc(r.criado)}</p>
     ${par ? `<div class="par-box">${r.perna === 'ida' ? 'Retorno' : 'Ida'}: <b>${esc(par.id)}</b> · ${esc(fmtDT(par.data, par.hora))} · ${esc(siteName(par.origem))} → ${esc(siteName(par.destino))} ${pill(par.status)}
       <button class="btn sm" id="vpar">Ver</button></div>` : ''}
     <div class="form-grid">
@@ -1476,18 +1499,22 @@ function openDetalhe(id) {
   };
 }
 // Só o Facilities (e a TI) altera centro de custo e passageiros, e só antes de confirmar a viagem (o servidor confere).
-const podeEditarFac = (r) => ['facilities', 'ti', 'ti_jr'].includes(S.user.role) && ['gestor', 'analise', 'reagendada'].includes(r.status);
+// Antes de confirmar: centro de custo e passageiros. Depois de confirmada (até concluída, ou cancelada com cobrança): só o centro de custo.
+const ED_ANTES = ['gestor', 'analise', 'reagendada'];
+const ED_SO_CC = ['confirmada', 'andamento', 'concluida', 'naorealizada'];
+const podeEditarFac = (r) => ['facilities', 'ti', 'ti_jr'].includes(S.user.role) && (ED_ANTES.includes(r.status) || ED_SO_CC.includes(r.status) || cobrada(r));
 async function openEditarFac(id) {
   const r = S.reqs.find((x) => x.id === id);
   if (!r || !podeEditarFac(r)) return;
   const cs = await carregarCCSAP();
   const lista = (cs && cs.lista) || [];
   const atual = ccCod(ccChave(r));
-  const moto = r.tipo === 'moto';
+  const soCc = !ED_ANTES.includes(r.status); // viagem já confirmada: passageiros não mudam mais
+  const moto = r.tipo === 'moto' || soCc;
   const ac = r.acomp || [];
   openModal(`
     <h3>Editar ${esc(r.id)}</h3>
-    <p class="sub">${esc(r.nome)} · ${esc(fmtDT(r.data, r.hora))}. Só o Facilities altera centro de custo e passageiros, antes de confirmar a viagem. O motivo fica registrado na trilha de auditoria.</p>
+    <p class="sub">${esc(r.nome)} · ${esc(fmtDT(r.data, r.hora))}. ${soCc ? 'Viagem já confirmada: só o centro de custo pode ser alterado. O custo passa para o novo centro de custo e aparece para o gestor da área.' : 'Só o Facilities altera centro de custo e passageiros.'} O motivo fica registrado na trilha de auditoria.</p>
     <div class="form-grid">
       <div class="f full"><label for="ef_cc">Centro de custo</label>${lista.length
         ? `<select id="ef_cc">${lista.some((c) => c.cod === atual) ? '' : `<option value="">${esc(r.cc || '—')} (atual)</option>`}${lista.map((c) => `<option value="${esc(c.cod)}" ${c.cod === atual ? 'selected' : ''}>${esc(c.cod)} – ${esc(c.nome)}</option>`).join('')}</select>`
@@ -1718,13 +1745,14 @@ function renderPainel(page) {
     const html = card({
       key: `a:${r.id}`, attr: `data-id="${esc(r.id)}"`, hora: r.hora, data: r.data, rota: rotaHtml([[siteName(r.origem), siteName(r.destino)]]),
       meta: `<span class="id">${esc(r.id)}</span><em>${esc(r.nome)}</em>${sep}<span>${ico('users', 13)} ${r.pax} ${r.pax === 1 ? 'passageiro' : 'passageiros'}</span>${sep}<span>${ico('mala', 13)} ${esc(bagCurto(r))}</span>`,
-      chips: `<span class="cf-pill n"><i></i>${esc(TIPOS[r.tipo])}</span>${r.bv ? '<span class="cf-pill g"><i></i>Bate-volta</span>' : ''}${r.excecao ? '<span class="cf-pill r"><i></i>Fora do prazo</span>' : ''}`,
+      chips: `<span class="cf-pill n"><i></i>${esc(TIPOS[r.tipo])}</span>${r.bv ? '<span class="cf-pill g"><i></i>Bate-volta</span>' : ''}${r.excecao ? '<span class="cf-pill r"><i></i>Fora do prazo</span>' : ''}${r.retro ? '<span class="cf-pill r"><i></i>Retroativa</span>' : ''}`,
       det: `<ul class="cf-pess"><li><b>${esc(r.id)}</b><span>${esc(r.nome)}</span><small>${esc(r.cc)}</small>${r.perna ? `<span class="tag">${pernaTxt(r)} · ${esc(r.par)}</span>` : ''}</li>
           ${r.bv ? `<li><span><b>${esc(bvTxt(r))}</b> — veículo e motorista ficam reservados ~${fmtMin(durOf(r))}</span></li>` : ''}
           <li><small>Justificativa:</small><span class="cf-just">${esc(r.just)}</span></li></ul>
+        ${r.retro ? `<div class="cf-info"><span class="cf-alerta">${esc(retroTxt(r))} · aprovada pelo gestor. Ao confirmar, entra como realizada; informe o valor em Viagens.</span></div>` : ''}
         ${r.excecao ? '<div class="cf-info"><span class="cf-alerta">Pedido fora do prazo mínimo — requer autorização excepcional.</span></div>' : ''}`,
       acts: `${selMot(t, driverOptions(t, r.data, r.hora, [r.id], durOf(r)), vehicleOptions(t, r.pax, 0, r.data, r.hora, [r.id], durOf(r)))}
-        <button class="cf-rec no-a" type="button">Recusar</button><button class="cf-ok ok-a" type="button">${ico('check', 15)} ${r.tipo === 'moto' ? 'Aprovar e gerar OS' : 'Confirmar'}</button>`,
+        <button class="cf-rec no-a" type="button">Recusar</button><button class="cf-ok ok-a" type="button">${ico('check', 15)} ${r.tipo === 'moto' ? 'Aprovar e gerar OS' : r.retro ? 'Registrar como realizada' : 'Confirmar'}</button>`,
       q: `${r.id} ${r.nome} ${r.cc} ${siteName(r.origem)} ${siteName(r.destino)} ${TIPOS[r.tipo]}`,
     });
     return { data: r.data, hora: r.hora, n: 1, html };
@@ -1734,7 +1762,7 @@ function renderPainel(page) {
   const ABAS = [['grade', 'Entre sites', 'car', itensG], ['moto', 'Moto táxi', 'moto', itensM], ['avulso', 'Táxi avulso', 'route', itensA]];
   if (!P.tab) P.tab = (ABAS.find((a) => a[3].length) || ABAS[0])[0];
   const aba = ABAS.find((a) => a[0] === P.tab) || ABAS[0];
-  const itens = aba[3].slice().sort((a, b) => (a.data + a.hora).localeCompare(b.data + b.hora));
+  const itens = aba[3].slice().sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora)); // mais novos primeiro
   let corpo = '', dia = '';
   const porDia = {};
   itens.forEach((x) => { porDia[x.data] = (porDia[x.data] || 0) + x.n; });
@@ -1846,6 +1874,11 @@ function renderPainel(page) {
     $('.ok-a', g).onclick = () => {
       const v = $('.sv', g).value, d = $('.sd', g).value;
       if (!v || !d || $('.sv', g).selectedOptions[0]?.disabled || $('.sd', g).selectedOptions[0]?.disabled) { toast('Selecione veículo e motorista disponíveis.'); return; }
+      if (r.retro) { // já aconteceu: entra como realizada para o Facilities informar o valor e contabilizar
+        Object.assign(r, { status: 'concluida', veiculo: v, motorista: d, wpp: nowStamp() });
+        audit('Viagem retroativa registrada como realizada', r.id, 'Em análise', `${veic(v).nome} · ${mot(d).nome}`);
+        save(); route(); toast(`${r.id} registrada como realizada. Informe o valor da corrida em “Viagens”.`); return;
+      }
       r.status = 'confirmada'; r.veiculo = v; r.motorista = d;
       if (r.tipo === 'moto') {
         r.os = newOsId();
@@ -1894,7 +1927,7 @@ function renderTodas(page) {
   const f = renderTodas.f || (renderTodas.f = { st: '', tp: '', q: '' });
   const rows = S.reqs.filter((r) => (!f.st || r.status === f.st) && (!f.tp || r.tipo === f.tp) &&
     (!f.q || `${r.id} ${r.nome} ${r.cc} ${siteName(r.origem)} ${siteName(r.destino)} ${r.item || ''}`.toLowerCase().includes(f.q.toLowerCase())))
-    .sort((a, b) => at(a.data, a.hora) - at(b.data, b.hora));
+    .sort((a, b) => at(b.data, b.hora) - at(a.data, a.hora));
   shell(page, `
     <div class="page-head"><div><h1>Solicitações</h1><p>${rows.length} registro(s) no filtro atual.</p></div><button class="btn navy" id="csv">Exportar CSV</button></div>
     <div class="filters">
@@ -2300,7 +2333,7 @@ function renderViagens(page) {
   const f = renderViagens.f || (renderViagens.f = 'abertas');
   const per = renderViagens.per || 'todas', tp = renderViagens.tp || 'todos';
   const abertos = renderViagens.abertos || (renderViagens.abertos = new Set());
-  const all = viagens();
+  const all = viagens().reverse(); // mais novas primeiro
   const cont = (s) => all.filter((v) => v.st === s).length;
   const nAbertas = cont('enviar') + cont('enviada');
   const TABS = [['abertas', 'Abertas', nAbertas], ['enviar', 'A enviar', cont('enviar')], ['enviada', 'Enviadas', cont('enviada')],
@@ -2759,7 +2792,7 @@ function ccChave(r) {
   return cod ? `${cod} – ${CCSAP.nome[cod] || setorCurto(r.cc)}` : r.cc;
 }
 function dadosCustos(mes, prev) {
-  const vs = viagens(true).filter((v) => v.data.slice(0, 7) === mes && (v.st === 'concluida' || (prev && ['enviar', 'enviada'].includes(v.st))) && v.rs.some((r) => !r.faltou)) // ninguém foi = sem cobrança
+  const vs = viagens(true).filter((v) => mesCusto(v.data) === mes && (v.st === 'concluida' || (prev && ['enviar', 'enviada'].includes(v.st))) && v.rs.some((r) => !r.faltou)) // ninguém foi = sem cobrança
     .map((v) => ({ ...v, rs: v.rs.map((r) => ({ ...r, cc: ccChave(r) })) })); // agrupa pelo centro de custo SAP
   const porSetor = {};
   const semValor = [];
@@ -2789,6 +2822,10 @@ function dadosCustos(mes, prev) {
 }
 const mesDesloc = (mes, d) => { const [a, m] = mes.split('-').map(Number); const x = new Date(a, m - 1 + d, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; };
 const nomeMes = (mes) => { const [a, m] = mes.split('-'); return `${MESES[Number(m) - 1]} ${a}`; };
+// Competência de Custos (validado com o Facilities): do dia 16 do mês anterior ao dia 15 do mês. Dezembro = 16/11 a 15/12.
+const CUSTO_FECHA = 15;
+const mesCusto = (d) => (Number(d.slice(8, 10)) > CUSTO_FECHA ? mesDesloc(d.slice(0, 7), 1) : d.slice(0, 7));
+const perCusto = (mes) => { const a = mesDesloc(mes, -1); return `${CUSTO_FECHA + 1}/${a.slice(5)}/${a.slice(0, 4)} a ${CUSTO_FECHA}/${mes.slice(5)}/${mes.slice(0, 4)}`; };
 const pctBr = (x, c = 0) => `${(x * 100).toFixed(c).replace('.', ',')}%`;
 function medidorSvg(pct) {
   const n = 40, cx = 105, cy = 92, r1 = 62, r2 = 80;
@@ -2810,7 +2847,7 @@ const CX_ART = `<svg class="cx-art" viewBox="0 0 200 150" aria-hidden="true">
 
 function renderCustos(page) {
   if (window.MOBILAB_API && !CCSAP) { shell(page, skPagina()); carregarCCSAP().then(() => { if (route.page === page) route(); }); return; }
-  const mes = renderCustos.mes || ymd(new Date()).slice(0, 7);
+  const mes = renderCustos.mes || mesCusto(ymd(new Date()));
   const prev = !!renderCustos.prev;
   const filtro = renderCustos.filtro || 'todos';
   const d = dadosCustos(mes, prev);
@@ -2828,17 +2865,17 @@ function renderCustos(page) {
   const pctVal = nTodas ? Math.floor((d.n / nTodas) * 100) : null;
   const nota = pctVal == null ? 'Sem viagens' : pctVal >= 95 ? 'Ótimo!' : pctVal >= 80 ? 'Bom' : 'Atenção';
   const top = d.setores[0];
-  const fech = (() => { const [a, m] = mesDesloc(mes, 1).split('-'); return `01/${m}/${a}`; })();
+  const fech = `${CUSTO_FECHA + 1}/${mes.slice(5)}/${mes.slice(0, 4)}`;
   const agora = new Date();
   // valor (ou nº de viagens, com n=1) do setor no filtro escolhido
   const k = (sx, n = 0) => (filtro === 'todos' ? (n ? sx.itens.length : sx.valor) : sx.cat[filtro][n ? 'n' : 'valor']);
   const totFiltro = filtro === 'todos' ? d.total : d.cat[filtro].valor;
   shell(page, `
     <div class="pg-head"><div><nav class="crumb"><span>Gestão</span>${ico('right', 12)}<b>Custos</b></nav><h1>Custos por setor</h1>
-      <p>Valor de cada corrida, divisão entre os setores e o que cada setor deve no mês.</p></div>
+      <p>Valor de cada corrida, divisão entre os setores e o que cada setor deve no período (dia 16 ao dia 15).</p></div>
       <div class="cx-acts"><button class="btn" id="ccsv">${ico('download', 16)} Exportar CSV</button></div></div>
     <div class="cx-bar">
-      <div class="cx-mes"><button id="cant" aria-label="Mês anterior">${ico('left', 16)}</button><label><b>${esc(nomeMes(mes))}</b><input type="month" id="cmes" value="${esc(mes)}" aria-label="Escolher mês"></label><button id="cprox" aria-label="Próximo mês">${ico('right', 16)}</button></div>
+      <div class="cx-mes"><button id="cant" aria-label="Mês anterior">${ico('left', 16)}</button><label><b>${esc(nomeMes(mes))}</b><small class="cx-per">${esc(perCusto(mes))}</small><input type="month" id="cmes" value="${esc(mes)}" aria-label="Escolher mês"></label><button id="cprox" aria-label="Próximo mês">${ico('right', 16)}</button></div>
       <label class="check"><input type="checkbox" id="cprev" ${prev ? 'checked' : ''}> <span>Incluir viagens ainda não concluídas (previsão)</span></label>
       <span class="spacer"></span>
       <label class="cx-busca">${ico('search', 16)}<input id="cq" placeholder="Buscar setor ou centro de custo…" aria-label="Buscar setor" value="${esc(renderCustos.q || '')}"></label>
@@ -2846,7 +2883,7 @@ function renderCustos(page) {
     ${d.semValor.length ? `<div class="banner warn">${ico('info', 18)}<div><b>${d.semValor.length} viagem(ns) sem valor</b> — avulsas: informe o valor em <a href="#viagens">Viagens</a>; grade: cadastre em <a href="#grade">Grade e rotas</a>: ${d.semValor.map((v) => esc(v.rs.map((r) => r.id).join('+'))).join(', ')}.</div></div>` : ''}
     <section class="cx-l1">
       <div class="cx-card cx-dest">
-        <h2>Custo do mês</h2><p>${prev ? 'Concluídas + previsão das viagens em aberto' : `Viagens concluídas em ${esc(MESES[Number(mes.slice(5)) - 1])}`}</p>
+        <h2>Custo do mês</h2><p>${prev ? 'Concluídas + previsão das viagens em aberto' : `Viagens concluídas de ${esc(perCusto(mes))}`}</p>
         <div class="cx-tot">${brl(d.total)}</div>
         <div class="cx-var">${varTot == null ? `Sem custos em ${esc(mesAnt)} para comparar` : `<b class="${varTot > 0 ? 'up' : 'dn'}">${varTot > 0 ? '+' : ''}${pctBr(varTot)}</b> em relação a ${esc(mesAnt)} (${brl(ant.total)})`}</div>
         <a class="btn green sm" href="#viagens">Ver viagens</a>
@@ -2931,7 +2968,7 @@ function renderCustos(page) {
     const g = $('#cgav');
     g.innerHTML = `<button class="btn sm cx-x" id="cfx">Fechar</button><small class="cx-cc">${ccCod(cc) ? `CENTRO DE CUSTO ${esc(ccCod(cc))}` : 'SEM CENTRO DE CUSTO SAP'}</small><h3>${esc(setorCurto(cc))}</h3>
       <p class="cx-mut">${brl(sx.valor)} em ${sx.itens.length} viagem(ns) · ${d.total ? pctBr(sx.valor / d.total, 1) : '—'} do mês</p>
-      <ul>${[...sx.itens].sort((a, b) => at(a.v.data, a.v.hora) - at(b.v.data, b.v.hora)).map(({ v, val, rt }) => `<li><div>
+      <ul>${[...sx.itens].sort((a, b) => at(b.v.data, b.v.hora) - at(a.v.data, a.v.hora)).map(({ v, val, rt }) => `<li><div>
         <b>${esc(v.rs.filter((r) => r.cc === cc).map((r) => r.id).join(', '))}</b> · ${fmtDate(v.data)} ${esc(v.hora)}
         <small>${rt.legs.map((l) => `${esc(siteName(l.de))} → ${esc(siteName(l.para))}`).join(' · ')} · ${esc(TIPO_CURTO[v.tipo])}${v.st !== 'concluida' ? ' (previsão)' : ''}${v.rs.some(cobrada) ? ' · cancelada em cima da hora' : ''}</small>
         <small>${esc(v.rs.filter((r) => r.cc === cc).map((r) => r.nome).join(', '))}</small>
@@ -3089,8 +3126,8 @@ function emailAprovacao(r) { // e-mail que o gestor recebeu (gera se a solicita�
   return e;
 }
 function pedirAprovacao(r) {
-  const L = [`Olá, ${r.gestor.nome.split(' ')[0]}!`, '', `${r.nome} (${r.cc}) solicitou um transporte que precisa da sua aprovação:`, '',
-    `${r.id} — ${TIPOS[r.tipo]}${r.excecao ? ' (fora do prazo mínimo)' : ''}`, `Data e horário: ${fmtDT(r.data, r.hora)}`,
+  const L = [`Olá, ${r.gestor.nome.split(' ')[0]}!`, '', r.retro ? `${r.nome} (${r.cc}) registrou uma viagem já realizada (retroativa — ${r.retro.motivo}) que precisa da sua aprovação:` : `${r.nome} (${r.cc}) solicitou um transporte que precisa da sua aprovação:`, '',
+    `${r.id} — ${TIPOS[r.tipo]}${r.excecao ? ' (fora do prazo mínimo)' : ''}${r.retro ? ' (retroativa)' : ''}`, `Data e horário: ${fmtDT(r.data, r.hora)}`,
     `Trecho: ${siteName(r.origem)} → ${siteName(r.destino)} · ${r.pax} passageiro(s)`, `Justificativa: ${r.just}`, '',
     'Clique em "Analisar solicitação" para aprovar ou reprovar.', 'Este é um e-mail automático — não responda.', '', 'Mobilab · Facilities Natulab'];
   tokenAprov(r);
@@ -3117,7 +3154,7 @@ function renderVisao(page) {
   const base = isWeekday(now) ? mondayOf(now) : mondayOf(addDays(now, 2)); // fim de semana: mostra a próxima semana útil
   const ini = ymd(base), fim = ymd(addDays(base, 6));
   const vivos = ['gestor', 'analise', 'confirmada', 'reagendada', 'andamento'];
-  const byDH = (a, b) => at(a.data, a.hora) - at(b.data, b.hora);
+  const byDH = (a, b) => at(b.data, b.hora) - at(a.data, a.hora); // mais novos primeiro
   const emCurso = (r) => r.status === 'andamento' || (r.status === 'confirmada' && r.data === hoje && at(r.data, r.hora) <= now && now < new Date(at(r.data, r.hora).getTime() + durOf(r) * 60000));
   const agoraL = S.reqs.filter(emCurso).sort(byDH);
   const CATS = {
@@ -3334,7 +3371,7 @@ function telaAprov(r, pr, expirado, decidir) {
   };
   if (!r) { casca('<div class="apv-msg bad"><b>Link inválido ou expirado.</b><p>Confira se abriu o link mais recente do e-mail. Em caso de dúvida, fale com o Facilities.</p></div>'); return; }
   const det = (x) => `<dl class="apv-dl">
-      <div><dt>Solicitação</dt><dd>${esc(x.id)} — ${esc(TIPOS[x.tipo])}${x.excecao ? ' <em class="warn-t">fora do prazo mínimo</em>' : ''}</dd></div>
+      <div><dt>Solicitação</dt><dd>${esc(x.id)} — ${esc(TIPOS[x.tipo])}${x.excecao ? ' <em class="warn-t">fora do prazo mínimo</em>' : ''}${x.retro ? ` <em class="warn-t">${esc(retroTxt(x))}</em>` : ''}</dd></div>
       <div><dt>Data e horário</dt><dd>${esc(fmtDT(x.data, x.hora))}</dd></div>
       <div><dt>Trecho</dt><dd>${esc(siteName(x.origem))} → ${esc(siteName(x.destino))}${x.bv ? ` · bate-volta para ${esc(siteName(x.bv.volta))}` : ''}</dd></div>
       <div><dt>Passageiros</dt><dd>${esc(x.pax)}</dd></div></dl>`;
@@ -3595,11 +3632,16 @@ async function renderUsuarios(page) {
 
 function renderAprovacoes(page) {
   const minhas = S.reqs.filter((r) => r.gestor && r.gestor.email === S.user.email && !(r.perna === 'volta' && parDe(r)));
-  const pend = minhas.filter((r) => r.status === 'gestor').sort((a, b) => at(a.data, a.hora) - at(b.data, b.hora));
+  const pend = minhas.filter((r) => r.status === 'gestor').sort((a, b) => at(b.data, b.hora) - at(a.data, a.hora));
   const dec = minhas.filter((r) => r.aprov).sort((a, b) => (b.aprov.ts || 0) - (a.aprov.ts || 0));
+  // área do gestor: setores (AD) e códigos SAP das pessoas que ele aprova; vale o centro de custo gravado na solicitação
+  const ar = S.user.area || { setores: [], cods: [] };
+  const daArea = (r) => ar.setores.includes(r.cc) || ar.cods.includes(ccCod(r.cc));
+  const area = S.reqs.filter((r) => daArea(r) && (['confirmada', 'andamento', 'concluida'].includes(r.status) || cobrada(r)))
+    .sort((a, b) => at(b.data, b.hora) - at(a.data, a.hora));
   const card = (r) => `<article class="card ap-card">
       <header><div><b>${esc(r.nome)}</b><small>${esc(r.cc)}</small></div>${pill(r.status)}</header>
-      <dl><div><dt>Solicitação</dt><dd>${esc(r.id)} — ${esc(TIPOS[r.tipo])}</dd></div>
+      <dl><div><dt>Solicitação</dt><dd>${esc(r.id)} — ${esc(TIPOS[r.tipo])}${r.retro ? ` <em class="warn-t">${esc(retroTxt(r))}</em>` : ''}</dd></div>
         <div><dt>Quando</dt><dd>${esc(fmtDT(r.data, r.hora))}</dd></div>
         <div><dt>Trecho</dt><dd>${esc(siteName(r.origem))} → ${esc(siteName(r.destino))}</dd></div>
         <div><dt>Passageiros</dt><dd>${esc(r.pax)}</dd></div></dl>
@@ -3608,7 +3650,7 @@ function renderAprovacoes(page) {
     </article>`;
   shell(page, `
     <div class="pg-head"><div><nav class="crumb"><span>Gestão</span>${ico('right', 12)}<b>Aprovações</b></nav>
-      <h1>Aprovações</h1><p>Viagens intermunicipais de quem tem você como gestor imediato no AD. Você também pode aprovar pelo botão do e-mail.</p></div>
+      <h1>Aprovações</h1><p>Viagens intermunicipais e retroativas de quem tem você como aprovador. Você também pode aprovar pelo botão do e-mail.</p></div>
       <div class="mini-kpis"><div class="mk warn"><small>Aguardando você</small><b>${pend.length}</b></div>
         <div class="mk"><small>Aprovadas</small><b>${dec.filter((r) => r.aprov.ok).length}</b></div>
         <div class="mk"><small>Reprovadas</small><b>${dec.filter((r) => !r.aprov.ok).length}</b></div></div></div>
@@ -3618,7 +3660,13 @@ function renderAprovacoes(page) {
     ${dec.length ? `<div class="card"><table class="tbl-ap"><thead><tr><th>Código</th><th>Solicitante</th><th>Quando</th><th>Trecho</th><th>Decisão</th></tr></thead><tbody>
       ${dec.map((r) => `<tr><td><b>${esc(r.id)}</b></td><td>${esc(r.nome)}</td><td>${esc(fmtDT(r.data, r.hora))}</td><td>${esc(siteName(r.origem))} → ${esc(siteName(r.destino))}</td>
         <td>${r.aprov.ok ? 'Aprovada' : 'Reprovada'} em ${esc(r.aprov.quando)}${r.aprov.motivo ? `<br><small>${esc(r.aprov.motivo)}</small>` : ''}</td></tr>`).join('')}
-    </tbody></table></div>` : '<div class="card empty">Nenhuma decisão ainda.</div>'}`);
+    </tbody></table></div>` : '<div class="card empty">Nenhuma decisão ainda.</div>'}
+    <h2 class="section-t" style="margin-top:22px">Viagens da sua área</h2>
+    <p class="section-s">Viagens cobradas nos centros de custo da sua equipe, inclusive as que o Facilities passou para a sua área.</p>
+    ${area.length ? `<div class="card"><table class="tbl-ap"><thead><tr><th>Código</th><th>Solicitante</th><th>Quando</th><th>Trecho</th><th>Centro de custo</th><th>Situação</th></tr></thead><tbody>
+      ${area.map((r) => `<tr><td><b>${esc(r.id)}</b></td><td>${esc(r.nome)}</td><td>${esc(fmtDT(r.data, r.hora))}</td><td>${esc(siteName(r.origem))} → ${esc(siteName(r.destino))}</td>
+        <td>${esc(r.cc)}${r.ccFac ? '<br><small>alterado pelo Facilities</small>' : ''}</td><td>${cobrada(r) ? 'Cancelada (cobrada)' : esc(STATUS[r.status] || r.status)}</td></tr>`).join('')}
+    </tbody></table></div>` : '<div class="card empty">Nenhuma viagem cobrada na sua área.</div>'}`);
   document.querySelectorAll('.ap-ok').forEach((b) => { b.onclick = () => { const r = S.reqs.find((x) => x.id === b.dataset.id); decisaoGestor(r, true); route(); toast(`${r.id} aprovada — seguiu para o Facilities.`); }; });
   document.querySelectorAll('.ap-no').forEach((b) => {
     b.onclick = () => {

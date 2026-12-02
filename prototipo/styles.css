@@ -976,6 +976,7 @@ button.mk.mk-f:focus-visible { outline: 2px solid var(--green-dark); outline-off
 .cx-mes button { border: 0; background: none; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--ink); padding: 0; }
 .cx-mes button:hover { background: var(--bg); }
 .cx-mes label { position: relative; min-width: 136px; text-align: center; cursor: pointer; text-transform: capitalize; }
+.cx-mes label small.cx-per { display: block; font-size: 11px; font-weight: 600; color: var(--muted, #6b7280); text-transform: none; line-height: 1.1; }
 .cx-mes input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
 .cx-busca { display: flex; align-items: center; gap: 8px; background: var(--white); border: 1.5px solid var(--line); border-radius: 10px; padding: 0 12px; color: var(--muted); min-width: 260px; }
 .cx-busca input { border: 0; outline: 0; background: transparent; padding: 9px 0; width: 100%; color: var(--ink); }

@@ -87,13 +87,15 @@ def _detalhes(r):
 
 
 def modelo_aprovacao(r, link, lembrete=False):
-    det = _detalhes(r)
+    retro = getattr(r, 'retro', '')
+    det = _detalhes(r) + ([('Retroativa', f'viagem já realizada — {retro}')] if retro else [])
     texto = '\n'.join([f'Olá, {r.gestor_nome.split(" ")[0] if r.gestor_nome else ""}!', '',
-                       f'{r.solicitante_nome} ({r.centro_custo}) solicitou um transporte que precisa da sua aprovação:', '',
+                       (f'{r.solicitante_nome} ({r.centro_custo}) registrou uma viagem já realizada (retroativa — {retro}) que precisa da sua aprovação:'
+                        if retro else f'{r.solicitante_nome} ({r.centro_custo}) solicitou um transporte que precisa da sua aprovação:'), '',
                        *[f'{k}: {v}' for k, v in det], f'Justificativa: {r.justificativa}', '',
                        f'Para aprovar ou reprovar, acesse: {link}', '', 'Este é um e-mail automático — não responda.'])
     corpo = f"""<h1 style="margin:0 0 4px;font-size:22px;color:#1f2937">{escape(r.solicitante_nome)}</h1>
-  <p style="margin:0 0 14px;color:#6b7280">{escape(r.centro_custo)} · solicitou um transporte que precisa da sua aprovação.</p>
+  <p style="margin:0 0 14px;color:#6b7280">{escape(r.centro_custo)} · {'registrou uma viagem já realizada (retroativa) que precisa da sua aprovação' if retro else 'solicitou um transporte que precisa da sua aprovação'}.</p>
   <table role="presentation" cellpadding="0" cellspacing="0" width="100%">{''.join(_linha(k, v) for k, v in det)}</table>
   <div style="background:#f4f6f6;border-radius:12px;padding:12px 14px;margin:16px 0 20px">
     <div style="font-size:11px;font-weight:700;color:#6b7280;letter-spacing:.05em">JUSTIFICATIVA</div>

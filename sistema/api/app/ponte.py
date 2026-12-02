@@ -194,7 +194,26 @@ def usuario_tela(u):
     sup = u['email'] == ADMIN_EMAIL
     cargo = 'Super Admin' if sup else {'facilities': 'Facilities', 'ti': 'Administrador', 'ti_jr': 'Admin Júnior'}.get(u['perfil'], 'Gestor' if u.get('gestor_de') else (u.get('cc') or 'Colaborador'))
     return {'email': u['email'], 'nome': u['nome'], 'cargo': cargo, 'role': u['perfil'], 'super': sup, 'cc': u.get('cc') or '',
-            'gestor': bool(u.get('gestor_de')), 'chefe': u.get('gestor') or {'nome': '', 'email': ''}}
+            'gestor': bool(u.get('gestor_de') or (u.get('area') or {}).get('setores') or (u.get('area') or {}).get('cods')),
+            'area': u.get('area') or {'setores': [], 'cods': []}, 'chefe': u.get('gestor') or {'nome': '', 'email': ''}}
+
+
+def area_do_gestor(s, email):
+    """Centros de custo da área do gestor: setor (AD) e código SAP de cada pessoa ativa que tem ele como aprovador.
+    É o que o gestor vê em 'Viagens da sua área' (inclusive as que o Facilities passou para um desses centros de custo)."""
+    cs = _centros_validos(s)
+    setores, cods = set(), set()
+    for p in s.scalars(select(Pessoa).where(Pessoa.ativo.is_(True))).all():
+        if p.email == email or not (p.gestor_email == email or p.aprovador_email == email):
+            continue
+        if (aprovador_de(s, p) or {}).get('email', '').lower() != email:
+            continue
+        if p.cc:
+            setores.add(p.cc)
+        cod = p.cc_sap or cc_do_setor(p.cc, cs)
+        if cod:
+            cods.add(cod)
+    return {'setores': sorted(setores), 'cods': sorted(cods)}
 
 
 def conhecer(s, u):
@@ -310,6 +329,10 @@ def abrir_sessao(request, u, como):
         # vê a aba Aprovações: quem tem cargo de liderança ou já tem solicitação esperando por ele
         u['gestor_de'] = e_lider(p.cargo) or any(r.get('status') == 'gestor' and (r.get('gestor') or {}).get('email', '').lower() == u['email']
                                                  for r in dados.get('reqs', []))  # só solicitação AGUARDANDO a pessoa; já decidida não conta
+        try:
+            u['area'] = area_do_gestor(s, u['email'])
+        except Exception:  # noqa: BLE001 — a área é só consulta: nunca impede o login
+            u['area'] = {'setores': [], 'cods': []}
         auditar(s, u['email'], 'Login', '', '', como, nome=u.get('nome', ''))
         s.commit()
     request.session.clear()
@@ -460,6 +483,10 @@ def _cobranca_cancelamento(r, o):
 
 
 EDITA_FACILITIES = ('cc', 'ccFac', 'pax', 'nomes', 'acomp')
+EDITA_ANTES = ('gestor', 'analise', 'reagendada')  # centro de custo e passageiros
+EDITA_SO_CC = ('confirmada', 'andamento', 'concluida', 'naorealizada')  # depois de confirmada: só o centro de custo
+RETRO_MOTIVOS = ('Fora do expediente', 'Emergência')
+RETRO_DIAS = 45
 
 
 def _validar(u, antigo, novo, s):
@@ -487,7 +514,24 @@ def _validar(u, antigo, novo, s):
                 r['email'], r['nome'], r['cc'] = p.email, p.nome or p.email, (eu.cc if eu else '') or u.get('cc', '')
                 r['por'] = {'nome': u.get('nome', ''), 'email': u['email']}
                 chefe = aprovador_de(s, p) or {}
-            if r.get('tipo') == 'inter':
+                if r.get('retro') and staff:  # o Facilities lança a viagem retroativa para contabilizar: paga o centro de custo de quem viajou
+                    r['cc'] = p.cc or r['cc']
+                    r.pop('por', None)
+                    r['registrado_por'] = {'nome': u.get('nome', ''), 'email': u['email'], 'perfil': 'Facilities'}
+            if r.get('retro'):
+                rt = r['retro'] if isinstance(r['retro'], dict) else {}
+                if rt.get('motivo') not in RETRO_MOTIVOS:
+                    raise Recusa('Viagem retroativa: escolha o motivo (fora do expediente ou emergência).')
+                if r.get('tipo') not in ('cidade', 'inter') or r.get('par') or r.get('bv'):
+                    raise Recusa('Viagem retroativa: só táxi (na cidade ou intermunicipal), um trecho por registro.')
+                try:
+                    quando = datetime.strptime(f"{r['data']} {r['hora']}", '%Y-%m-%d %H:%M').replace(tzinfo=config.FUSO)
+                except (KeyError, ValueError):
+                    raise Recusa('Viagem retroativa: data e horário inválidos.') from None
+                if quando >= agora() or quando < agora() - timedelta(days=RETRO_DIAS):
+                    raise Recusa(f'Viagem retroativa: informe quando a viagem aconteceu (até {RETRO_DIAS} dias atrás).')
+                r['retro'] = {'motivo': rt['motivo'], 'registrado': agora().strftime('%d/%m/%Y %H:%M')}
+            if r.get('tipo') == 'inter' or r.get('retro'):
                 if not chefe.get('email'):
                     raise Recusa('Quem vai viajar não tem gestor (liderança) cadastrado para aprovar. Fale com a TI.')
                 r['status'] = 'gestor'
@@ -496,12 +540,20 @@ def _validar(u, antigo, novo, s):
             continue
         if o.get('gestor'):
             r['gestor'] = o['gestor']  # ninguém troca o gestor de um pedido
+        for c in ('retro', 'registrado_por'):  # retroativa e quem lançou: só na criação
+            if o.get(c):
+                r[c] = o[c]
+            else:
+                r.pop(c, None)
         # centro de custo e passageiros: só o Facilities (ou a TI) altera, e só antes de confirmar a viagem
         if any(r.get(c) != o.get(c) for c in EDITA_FACILITIES):
             if not staff:
                 raise Recusa('Só o Facilities pode alterar o centro de custo e os passageiros da solicitação.')
-            if o.get('status') not in ('gestor', 'analise', 'reagendada'):
-                raise Recusa('Centro de custo e passageiros só podem ser alterados antes de confirmar a viagem.')
+            if o.get('status') not in EDITA_ANTES:
+                if any(r.get(c) != o.get(c) for c in EDITA_FACILITIES if c not in ('cc', 'ccFac')):
+                    raise Recusa('Depois de confirmada a viagem, só o centro de custo pode ser alterado.')
+                if o.get('status') not in EDITA_SO_CC and not o.get('cobrar'):
+                    raise Recusa('O centro de custo desta solicitação não pode mais ser alterado.')
         ge = str((o.get('gestor') or {}).get('email', '')).lower()
         if o.get('status') == 'gestor' and r.get('status') != 'gestor':
             ok_gestor = u['email'] == ge and r.get('status') in ('analise', 'recusada')
@@ -532,8 +584,8 @@ async def gravar_estado(request: Request, tarefas: BackgroundTasks):
         mud = mudancas(e.dados, novo)
         pede_motivo, assinar = exigencias(u, e.dados, novo, mud)
         motivo = str(corpo.get('motivo') or '').strip()[:500]
-        a = _assinatura(corpo.get('assinatura'), u['email']) if assinar else None
-        falta = _precisa(pede_motivo, assinar, u['email'], len(motivo) >= 5, a)
+        a = _assinar(request, corpo.get('assinatura'), u['email'], u.get('nome', '')) if assinar else None
+        falta = _precisa(pede_motivo, assinar, u['email'], len(motivo) >= 5, a, _turno(request, u['email']))
         if falta:  # nada é gravado: a tela pede o motivo e/ou a assinatura e manda de novo
             s.rollback()
             return JSONResponse({'erro': 'confirmar', 'precisa': falta}, status_code=428)
@@ -628,6 +680,8 @@ def exigencias(u, antigo, novo, mud):
             sig = 'Aprovação da viagem pelo gestor' if para == 'analise' else 'Reprovação da viagem pelo gestor'
         elif de in ('analise', 'reagendada') and para == 'confirmada':
             sig = 'Confirmação da viagem pelo Facilities'
+        elif de == 'analise' and para == 'concluida' and o.get('retro'):
+            sig = 'Confirmação da viagem retroativa pelo Facilities'
         elif de not in ('gestor', 'recusada') and para == 'recusada':
             sig = 'Recusa da solicitação pelo Facilities'
         else:
@@ -647,6 +701,26 @@ def auditar_estado(s, u, mud, motivo=''):
 # no próprio registro (nome, e-mail, data/hora, significado) e na trilha de auditoria.
 _ASSIN = {}
 ASSIN_VALIDADE = 300
+# 21 CFR Part 11 §11.200(a)(1): na 1ª assinatura do período de acesso contínuo a pessoa digita as credenciais de novo;
+# nas seguintes do mesmo turno (mesma sessão, até 8 h), confirma a assinatura. Sair do Mobilab encerra o turno.
+ASSIN_TURNO = 8 * 3600
+
+
+def _turno(request, email):
+    j = request.session.get('assin_turno') or {}
+    return j if j.get('email') == (email or '').lower() and time.time() - j.get('t', 0) <= ASSIN_TURNO else None
+
+
+def _assinar(request, i, email, nome=''):
+    """Assinatura com credenciais (abre o turno) ou, dentro do turno, a confirmação ('confirmo')."""
+    a = _assinatura(i, email)
+    if a:
+        request.session['assin_turno'] = {'email': a['email'], 't': time.time(), 'desde': agora().strftime('%H:%M'), 'metodo': a['metodo']}
+        return a
+    j = _turno(request, email)
+    if i == 'confirmo' and j:
+        return {'email': email.lower(), 'nome': nome, 'metodo': f"confirmação no turno ({j['metodo']} às {j['desde']})"}
+    return None
 
 
 def _nova_assinatura(email, nome, metodo):
@@ -683,13 +757,15 @@ def _metodo_assinatura(email):
     return 'senha' if email == ADMIN_EMAIL else 'microsoft'
 
 
-def _precisa(pede_motivo, assinar, email, motivo_ok, assinatura_ok):
+def _precisa(pede_motivo, assinar, email, motivo_ok, assinatura_ok, turno=None):
     falta = {}
     if pede_motivo and not motivo_ok:
         falta['motivo'] = pede_motivo[:30]
     if assinar and not assinatura_ok:
         falta['assinar'] = assinar
-        falta['metodo'] = _metodo_assinatura(email)
+        falta['metodo'] = 'confirmar' if turno else _metodo_assinatura(email)
+        if turno:
+            falta['desde'] = turno.get('desde', '')
     return falta
 
 
@@ -943,7 +1019,8 @@ def verificar_trilha(request: Request):
 def _ns_req(r):
     return SimpleNamespace(codigo=r.get('id', ''), tipo=r.get('tipo', ''), data=datetime.strptime(r['data'], '%Y-%m-%d').date(), hora=r.get('hora', ''),
                            origem=r.get('origem', ''), destino=r.get('destino', ''), pax=r.get('pax', ''), justificativa=r.get('just', ''),
-                           solicitante_nome=r.get('nome', ''), centro_custo=r.get('cc', ''), gestor_nome=(r.get('gestor') or {}).get('nome', ''))
+                           solicitante_nome=r.get('nome', ''), centro_custo=r.get('cc', ''), gestor_nome=(r.get('gestor') or {}).get('nome', ''),
+                           retro=((r.get('retro') or {}).get('motivo', '') if isinstance(r.get('retro'), dict) else ''))
 
 
 def _novos_emails(s, antigo, novo):
@@ -1051,10 +1128,12 @@ async def decidir_token(tok: str, request: Request, tarefas: BackgroundTasks):
             s.rollback()
             return {'r': _publico(r)}
         sig = 'Aprovação da viagem pelo gestor' if ok else 'Reprovação da viagem pelo gestor'
-        a = _assinatura(corpo.get('assinatura'), t.gestor_email)
-        if not a:  # a decisão do gestor também é assinada (conta Microsoft com as credenciais digitadas de novo)
+        a = _assinar(request, corpo.get('assinatura'), t.gestor_email, (r.get('gestor') or {}).get('nome', ''))
+        if not a:  # a decisão do gestor também é assinada (conta Microsoft com as credenciais digitadas de novo, uma vez por turno)
             s.rollback()
-            return JSONResponse({'erro': 'confirmar', 'precisa': {'assinar': [{'ref': r['id'], 'significado': sig}], 'metodo': 'microsoft'}}, status_code=428)
+            tu = _turno(request, t.gestor_email)
+            return JSONResponse({'erro': 'confirmar', 'precisa': {'assinar': [{'ref': r['id'], 'significado': sig}], 'metodo': 'confirmar' if tu else 'microsoft',
+                                                                  'desde': (tu or {}).get('desde', '')}}, status_code=428)
         dados = copy.deepcopy(e.dados)
         reqs = dados['reqs']
         r = next(x for x in reqs if x['id'] == t.req_id)
