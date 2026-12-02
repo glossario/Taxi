@@ -1459,8 +1459,9 @@ function openDetalhe(id) {
       ${cobrada(r) ? `<div class="f full"><label>Custo</label><div><b>Cancelada com menos de ${CANCEL_MIN} min de antecedência:</b> o custo da corrida continua no centro de custo.</div></div>` : ''}
       ${canCancel && r.veiculo ? `<div class="f full"><label>Cancelamento</label><div>Sem custo até <b>${esc(limiteCancel(r))}</b>. Depois disso o custo da corrida continua no centro de custo, mesmo cancelando.</div></div>` : ''}
     </div>
-    <div class="modal-acts">${canCancel ? '<button class="btn red" id="cancel">Cancelar solicitação</button>' : ''}<button class="btn" id="cx">Fechar</button></div>`);
+    <div class="modal-acts">${canCancel ? '<button class="btn red" id="cancel">Cancelar solicitação</button>' : ''}${podeEditarFac(r) ? '<button class="btn" id="edfac">Editar passageiros e centro de custo</button>' : ''}<button class="btn" id="cx">Fechar</button></div>`);
   $('#cx').onclick = closeModal;
+  if (podeEditarFac(r)) $('#edfac').onclick = () => openEditarFac(r.id);
   if (par) $('#vpar').onclick = () => openDetalhe(par.id);
   if (canCancel) $('#cancel').onclick = async () => {
     // mesma regra do servidor: corrida já alocada (veículo e motorista) e 30 min ou menos para a saída
@@ -1470,7 +1471,68 @@ function openDetalhe(id) {
     const alvo = [r];
     if (par && ['analise', 'gestor', 'confirmada', 'reagendada'].includes(par.status) && at(par.data, par.hora) > new Date() && confirm(`Cancelar também ${r.perna === 'ida' ? 'o retorno' : 'a ida'} ${par.id}?`)) alvo.push(par);
     alvo.forEach((x) => { audit('Cancelada pelo solicitante', x.id, STATUS[x.status], 'Cancelada'); x.status = 'cancelada'; x.motivo = 'Cancelada pelo solicitante'; });
+    emailStatus(alvo, 'cancelada', { tarde });
     save(); closeModal(); route(); toast(`${alvo.map((x) => x.id).join(' e ')} cancelada${alvo.length > 1 ? 's' : ''}${tarde ? ' — custeada no centro de custo por cancelamento pós-prazo' : ''}.`);
+  };
+}
+// Só o Facilities (e a TI) altera centro de custo e passageiros, e só antes de confirmar a viagem (o servidor confere).
+const podeEditarFac = (r) => ['facilities', 'ti', 'ti_jr'].includes(S.user.role) && ['gestor', 'analise', 'reagendada'].includes(r.status);
+async function openEditarFac(id) {
+  const r = S.reqs.find((x) => x.id === id);
+  if (!r || !podeEditarFac(r)) return;
+  const cs = await carregarCCSAP();
+  const lista = (cs && cs.lista) || [];
+  const atual = ccCod(ccChave(r));
+  const moto = r.tipo === 'moto';
+  const ac = r.acomp || [];
+  openModal(`
+    <h3>Editar ${esc(r.id)}</h3>
+    <p class="sub">${esc(r.nome)} · ${esc(fmtDT(r.data, r.hora))}. Só o Facilities altera centro de custo e passageiros, antes de confirmar a viagem. O motivo fica registrado na trilha de auditoria.</p>
+    <div class="form-grid">
+      <div class="f full"><label for="ef_cc">Centro de custo</label>${lista.length
+        ? `<select id="ef_cc">${lista.some((c) => c.cod === atual) ? '' : `<option value="">${esc(r.cc || '—')} (atual)</option>`}${lista.map((c) => `<option value="${esc(c.cod)}" ${c.cod === atual ? 'selected' : ''}>${esc(c.cod)} – ${esc(c.nome)}</option>`).join('')}</select>`
+        : `<input id="ef_cc" value="${esc(r.cc || '')}">`}<small>Atual: ${esc(r.cc || '—')}</small></div>
+      ${moto ? '' : `
+      <div class="f"><label for="ef_pax">Passageiros</label><input id="ef_pax" type="number" min="1" max="20" value="${esc(r.pax || 1)}"></div>
+      ${ac.length ? `<div class="f full"><label>Quem vai junto <small>(desmarque quem não vai mais)</small></label>
+        <div>${ac.map((x, i) => `<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" data-ac="${i}" checked> ${esc(x.nome)}${x.visitante ? ' <small>(visitante)</small>' : ''}</label>`).join('')}</div></div>`
+        : `<div class="f full"><label for="ef_nm">Nomes dos acompanhantes <small>(N/A se for só o solicitante)</small></label><input id="ef_nm" value="${esc(r.nomes || 'N/A')}"></div>`}`}
+    </div>
+    <div id="ef_msg"></div>
+    <div class="modal-acts"><button class="btn" id="ef_x">Voltar</button><button class="btn green" id="ef_ok">Salvar alterações</button></div>`);
+  $('#ef_x').onclick = () => openDetalhe(r.id);
+  $('#ef_ok').onclick = () => {
+    const msg = $('#ef_msg');
+    const antes = { cc: r.cc, pax: r.pax, nomes: r.nomes, acomp: JSON.stringify(r.acomp || []) };
+    // centro de custo
+    const v = $('#ef_cc').value.trim();
+    let novoCc = r.cc;
+    if (lista.length) { if (v && v !== atual) novoCc = `${v} – ${cs.nome[v] || ''}`.trim(); }
+    else if (v) novoCc = v;
+    // passageiros
+    let pax = r.pax, nomes = r.nomes, acomp = r.acomp;
+    if (!moto) {
+      pax = Math.round(Number($('#ef_pax').value));
+      if (!(pax >= 1 && pax <= 20)) { msg.innerHTML = '<div class="msg-box bad">Informe de 1 a 20 passageiros.</div>'; return; }
+      if (ac.length) {
+        const fica = [...document.querySelectorAll('[data-ac]')].filter((b) => b.checked).map((b) => ac[Number(b.dataset.ac)]);
+        if (pax < 1 + fica.length) { msg.innerHTML = `<div class="msg-box bad">São ${1 + fica.length} pessoas na lista: o número de passageiros não pode ser menor.</div>`; return; }
+        acomp = fica.length ? fica : undefined;
+        nomes = fica.length ? fica.map((x) => x.nome).join(', ') : 'N/A';
+      } else {
+        nomes = $('#ef_nm').value.trim() || 'N/A';
+        if (pax > 1 && /^n\/?a$/i.test(nomes)) { msg.innerHTML = `<div class="msg-box bad">São ${pax} passageiros: informe os nomes dos acompanhantes.</div>`; return; }
+      }
+    }
+    const mudou = novoCc !== r.cc || pax !== r.pax || nomes !== r.nomes || JSON.stringify(acomp || []) !== antes.acomp;
+    if (!mudou) { openDetalhe(r.id); return; }
+    if (novoCc !== r.cc) { r.cc = novoCc; r.ccFac = true; }
+    if (!moto) {
+      r.pax = pax; r.nomes = nomes;
+      if (acomp) r.acomp = acomp; else delete r.acomp;
+    }
+    audit('Alterada pelo Facilities', r.id, `CC ${antes.cc || '—'} · ${antes.pax} pax`, `CC ${r.cc || '—'} · ${r.pax} pax`);
+    save(); closeModal(); route(); toast(`${r.id} alterada.`);
   };
 }
 // Aviso de cancelamento pós-prazo (30 min ou menos antes da saída): a corrida é custeada no centro de custo da pessoa.
@@ -1753,6 +1815,7 @@ function renderPainel(page) {
         audit('Confirmada', r.id, 'Em análise', `${veic(v).nome} · ${mot(d).nome} · ${os}`);
       });
       audit('OS gerada', os, '', `${ids.join(' + ')} · ${mot(d).nome}`);
+      { const rsOs = S.reqs.filter((x) => ids.includes(x.id)); emailConfirmacao({ rs: rsOs, data: rsOs[0].data, hora: rsOs[0].hora, veiculo: v, motorista: d, tipo: 'moto' }, false); }
       S.reqs.filter((x) => x.data === c.data && x.hora === h && x.veiculo === v && x.motorista === d).forEach((x) => { x.wpp = null; });
       save(); route(); toast(`${os} gerada para ${ids.join(' + ')}. Envie ao motociclista em “Viagens”.`);
     };
@@ -1770,6 +1833,7 @@ function renderPainel(page) {
       if (!v || !d || $('.sv', g).selectedOptions[0]?.disabled || $('.sd', g).selectedOptions[0]?.disabled) { toast('Selecione veículo e motorista disponíveis.'); return; }
       if (busy('veiculo', v, data, hora, ids) || busy('motorista', d, data, hora, ids)) { toast('Conflito de agenda de veículo/motorista.'); return; }
       rs.forEach((r) => { r.status = 'confirmada'; r.veiculo = v; r.motorista = d; audit('Confirmada', r.id, 'Em análise', `${veic(v).nome} · ${mot(d).nome}${rs.length > 1 ? ` · grupo ${ids.join('+')}` : ''}`); });
+      emailConfirmacao({ rs, data, hora, veiculo: v, motorista: d, tipo: rs[0].tipo }, false);
       // se já existia viagem enviada no mesmo carro/horário, ela muda: exige reenvio
       S.reqs.filter((x) => x.data === data && x.hora === hora && x.veiculo === v && x.motorista === d).forEach((x) => { x.wpp = null; });
       save(); route(); toast(`${ids.join(' + ')} confirmada(s) — ${veic(v).nome}. Envie ao motorista em “Viagens”.`);
@@ -1788,6 +1852,7 @@ function renderPainel(page) {
         audit('OS gerada', r.os, '', `${r.id} · ${mot(d).nome}`);
       }
       audit('Confirmada', r.id, 'Em análise', `${veic(v).nome} · ${mot(d).nome}${r.excecao ? ' · exceção autorizada' : ''}`);
+      emailConfirmacao({ rs: [r], data: r.data, hora: r.hora, veiculo: v, motorista: d, tipo: r.tipo }, false);
       save(); route(); toast(`${r.id} aprovada${r.os ? ` — ${r.os}` : ''}. Envie ao motorista em “Viagens”.`);
     };
     $('.no-a', g).onclick = () => recusar([r]);
@@ -1965,6 +2030,8 @@ function wppMsg(v) {
 
 // ---------------- E-mail de confirmação ao colaborador (SIMULADO: no sistema real sai pelo e-mail corporativo) ----------------
 const caixa = () => (S.emails || (S.emails = []));
+// id único: o servidor guarda cada e-mail pelo id e ignora id repetido
+const novoEmailId = () => `EM-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`.toUpperCase();
 function emailConfirmacao(v, reenvio) {
   const ve = veic(v.veiculo), m = mot(v.motorista);
   const porPessoa = {};
@@ -1984,7 +2051,7 @@ function emailConfirmacao(v, reenvio) {
       moto ? 'Deixe o item pronto e identificado no horário da retirada.' : 'Chegue ao ponto de embarque com pelo menos 5 minutos de antecedência.',
       '', `Ref.: ${rs.map((r) => r.id).join(', ')}`, 'Mobilab · Facilities Natulab');
     const em = {
-      id: `EM-${caixa().length + 1}`, para: r0.email, nome: r0.nome, refs: rs.map((r) => r.id), quando: nowStamp(), lida: false,
+      id: novoEmailId(), para: r0.email, nome: r0.nome, refs: rs.map((r) => r.id), quando: nowStamp(), lida: false,
       assunto: `${reenvio ? 'Atualização' : 'Confirmada'}: ${moto ? 'envio por Moto Táxi' : 'sua viagem'} — ${fmtDT(v.data, v.hora)}`, corpo: L.join('\n'),
     };
     caixa().push(em);
@@ -2000,6 +2067,18 @@ function emailStatus(rs, kind, info) {
   return Object.values(porPessoa).map((grp) => {
     const r0 = grp[0];
     const recusa = kind === 'recusada';
+    if (kind === 'cancelada') { // aviso de cancelamento (com o custo, quando cancelou fora do prazo)
+      const L = [`Olá, ${r0.nome.split(' ')[0]}!`, '', `Sua solicitação foi cancelada${info.por ? ` por ${info.por}` : ''}.`, ''];
+      grp.forEach((r) => { L.push(`${r.id} — ${TIPOS[r.tipo]}: ${siteName(r.origem)} → ${siteName(r.destino)}`, `Data e horário: ${fmtDT(r.data, r.hora)}`); });
+      if (info.tarde) L.push('', `Cancelamento fora do prazo (${CANCEL_MIN} minutos ou menos antes da saída): a viagem será custeada no centro de custo ${r0.cc || 'do solicitante'}.`);
+      L.push('', 'Se ainda precisar do transporte, faça uma nova solicitação no Mobilab.', '', 'Mobilab · Facilities Natulab');
+      const em = { id: novoEmailId(), para: r0.email, nome: r0.nome, refs: grp.map((r) => r.id), quando: nowStamp(), lida: false, kind,
+        assunto: `Cancelada: sua solicitação ${grp.map((r) => r.id).join(', ')}`, corpo: L.join('\n') };
+      caixa().push(em);
+      grp.forEach((r) => { r.mail = em.quando; });
+      audit('E-mail de cancelamento ao colaborador', em.refs.join(', '), '', r0.email);
+      return em;
+    }
     const L = [`Olá, ${r0.nome.split(' ')[0]}!`, '', recusa ? 'Sua solicitação não pôde ser atendida pelo Facilities.' : 'Sua solicitação foi remarcada pelo Facilities.', ''];
     grp.forEach((r) => {
       L.push(`${r.id} — ${TIPOS[r.tipo]}: ${siteName(r.origem)} → ${siteName(r.destino)}`);
@@ -2008,7 +2087,7 @@ function emailStatus(rs, kind, info) {
     L.push('', recusa ? `Motivo: ${info.motivo}` : 'Abra o Mobilab para dar ciência do novo horário. Se ele não servir, cancele e faça uma nova solicitação.',
       recusa ? 'Se precisar, faça uma nova solicitação em outro horário ou fale com o Facilities.' : '', '', 'Mobilab · Facilities Natulab');
     const em = {
-      id: `EM-${caixa().length + 1}`, para: r0.email, nome: r0.nome, refs: grp.map((r) => r.id), quando: nowStamp(), lida: false, kind,
+      id: novoEmailId(), para: r0.email, nome: r0.nome, refs: grp.map((r) => r.id), quando: nowStamp(), lida: false, kind,
       assunto: recusa ? `Recusada: sua solicitação ${grp.map((r) => r.id).join(', ')}` : `Remarcada: ${grp[0].id} para ${fmtDT(grp[0].data, grp[0].hora)}`,
       corpo: L.filter((x, i, a) => !(x === '' && a[i - 1] === '')).join('\n'),
     };
@@ -2065,11 +2144,12 @@ function openWpp(v) {
     const reenvio = v.rs.some((r) => r.wpp);
     v.rs.forEach((r) => { r.wpp = ts; });
     audit('Enviada ao motorista (WhatsApp)', v.rs.map((r) => r.id).join(', '), '', `${m.nome} · ${fmtFone(m.fone)}`);
-    const ems = emailConfirmacao(v, reenvio); // viagem fechada com o motorista → confirmação ao colaborador
+    const semAviso = v.rs.filter((r) => !r.mail); // quem já recebeu a confirmação ao ser confirmado não recebe de novo
+    const ems = semAviso.length ? emailConfirmacao({ ...v, rs: semAviso }, reenvio) : [];
     save();
     return ems.length;
   };
-  const aviso = (n) => `E-mail de confirmação enviado a ${n} colaborador${n > 1 ? 'es' : ''}.`;
+  const aviso = (n) => (n ? `E-mail de confirmação enviado a ${n} colaborador${n > 1 ? 'es' : ''}.` : 'Os colaboradores já tinham recebido a confirmação por e-mail.');
   $('#cx').onclick = closeModal;
   $('#cp').onclick = async () => { try { await navigator.clipboard.writeText($('#wmsg').value); toast('Texto copiado.'); } catch (e) { $('#wmsg').select(); toast('Selecione e copie com Ctrl+C.'); } };
   $('#mk').onclick = () => { const n = marcar(); closeModal(); route(); toast(`Viagem marcada como enviada. ${aviso(n)}`); };
@@ -2674,6 +2754,7 @@ function ccChave(r) {
   if (!CCSAP || !CCSAP.lista.length) return r.cc;
   const em = (r.por && r.por.email) || r.email;
   const proprio = CCSAP.nome[ccCod(r.cc)] ? ccCod(r.cc) : ''; // solicitação que já guarda o código SAP ("106007 – Garantia…")
+  if (r.ccFac && proprio) return `${proprio} – ${CCSAP.nome[proprio]}`; // escolhido pelo Facilities na solicitação
   const cod = (em && CCSAP.pessoas[em]) || proprio || CCSAP.setores[r.cc];
   return cod ? `${cod} – ${CCSAP.nome[cod] || setorCurto(r.cc)}` : r.cc;
 }
@@ -3013,7 +3094,7 @@ function pedirAprovacao(r) {
     `Trecho: ${siteName(r.origem)} → ${siteName(r.destino)} · ${r.pax} passageiro(s)`, `Justificativa: ${r.just}`, '',
     'Clique em "Analisar solicitação" para aprovar ou reprovar.', 'Este é um e-mail automático — não responda.', '', 'Mobilab · Facilities Natulab'];
   tokenAprov(r);
-  caixa().push({ id: `EM-${caixa().length + 1}`, para: r.gestor.email, nome: r.gestor.nome, refs: [r.id], quando: nowStamp(), lida: false, kind: 'aprovacao',
+  caixa().push({ id: novoEmailId(), para: r.gestor.email, nome: r.gestor.nome, refs: [r.id], quando: nowStamp(), lida: false, kind: 'aprovacao',
     assunto: `Aprovação pendente: ${r.id} de ${r.nome}`, corpo: L.join('\n') });
   audit('Enviada ao gestor para aprovação', r.id, '', `${r.gestor.nome} <${r.gestor.email}>`);
 }

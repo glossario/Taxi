@@ -453,6 +453,9 @@ def _cobranca_cancelamento(r, o):
             r['cancelada_em'] = o['cancelada_em']
 
 
+EDITA_FACILITIES = ('cc', 'ccFac', 'pax', 'nomes', 'acomp')
+
+
 def _validar(u, antigo, novo, s):
     """Regras que as telas não podem burlar."""
     velhos = {r['id']: r for r in (antigo or {}).get('reqs', [])}
@@ -467,6 +470,8 @@ def _validar(u, antigo, novo, s):
             dono = str(r.get('email', '')).lower()
             if dono == u['email']:
                 r.pop('por', None)
+                if u.get('cc'):
+                    r['cc'] = u['cc']  # centro de custo vem do cadastro: quem pede não escolhe
             else:  # pedido para outra pessoa: precisa estar ativa no cadastro; o nome vem do cadastro,
                 # o centro de custo continua o de quem pediu, e fica registrado quem pediu
                 p = s.get(Pessoa, dono)
@@ -485,6 +490,12 @@ def _validar(u, antigo, novo, s):
             continue
         if o.get('gestor'):
             r['gestor'] = o['gestor']  # ninguém troca o gestor de um pedido
+        # centro de custo e passageiros: só o Facilities (ou a TI) altera, e só antes de confirmar a viagem
+        if any(r.get(c) != o.get(c) for c in EDITA_FACILITIES):
+            if not staff:
+                raise Recusa('Só o Facilities pode alterar o centro de custo e os passageiros da solicitação.')
+            if o.get('status') not in ('gestor', 'analise', 'reagendada'):
+                raise Recusa('Centro de custo e passageiros só podem ser alterados antes de confirmar a viagem.')
         ge = str((o.get('gestor') or {}).get('email', '')).lower()
         if o.get('status') == 'gestor' and r.get('status') != 'gestor':
             ok_gestor = u['email'] == ge and r.get('status') in ('analise', 'recusada')
@@ -940,22 +951,17 @@ def _novos_emails(s, antigo, novo):
         ref = (m.get('refs') or [''])[0]
         env = Envio(id=m['id'], para=para, assunto=str(m.get('assunto', ''))[:300], kind=m.get('kind') or 'confirmacao', ref=ref)
         s.add(env)
-        pd = s.get(Pessoa, para)
-        if not pd:
-            env.situacao, env.erro = 'bloqueado', 'Destinatário desconhecido (ainda não entrou no sistema nem é gestor de quem entrou).'
-            continue
-        if pd.sem_email:
-            env.situacao, env.erro = 'sem_email', 'Pessoa sem caixa de e-mail: vê o aviso só no Mobilab.'
-            continue
         if m.get('kind') == 'aprovacao':
+            # vale o gestor gravado pelo servidor no pedido (cadastro/AD), não o endereço que a tela mandou:
+            # por isso o destinatário é conferido só depois de trocar pelo gestor do cadastro
             r = reqs.get(ref)
             if not r or r.get('status') != 'gestor':
-                env.situacao = 'bloqueado'
+                env.situacao, env.erro = 'bloqueado', 'Solicitação não está aguardando o gestor.'
                 continue
-            para = env.para = str((r.get('gestor') or {}).get('email', '')).lower()  # vale o gestor do cadastro, não o que a tela mandou
+            para = env.para = str((r.get('gestor') or {}).get('email', '')).lower()
             pg = s.get(Pessoa, para)
             if not pg or pg.sem_email:
-                env.situacao = 'bloqueado' if not pg else 'sem_email'
+                env.situacao, env.erro = ('sem_email', 'Gestor sem caixa de e-mail.') if pg else ('bloqueado', 'Gestor não está no cadastro do Mobilab.')
                 continue
             ult = s.scalars(select(Envio).where(Envio.ref == ref, Envio.kind == 'aprovacao', Envio.situacao == 'enviado')
                             .order_by(Envio.criado_em.desc())).first()
@@ -967,6 +973,13 @@ def _novos_emails(s, antigo, novo):
             s.add(TokenAprov(hash=_h(token), req_id=r['id'], gestor_email=para, expira_em=viagem))
             assunto, texto, html = mail.modelo_aprovacao(_ns_req(r), f'{config.APP_URL}/#aprovar/{token}', lembrete=str(m.get('assunto', '')).startswith('Lembrete'))
         else:
+            pd = s.get(Pessoa, para)
+            if not pd:
+                env.situacao, env.erro = 'bloqueado', 'Destinatário desconhecido (ainda não entrou no sistema nem é gestor de quem entrou).'
+                continue
+            if pd.sem_email:
+                env.situacao, env.erro = 'sem_email', 'Pessoa sem caixa de e-mail: vê o aviso só no Mobilab.'
+                continue
             assunto = str(m.get('assunto', ''))
             texto = str(m.get('corpo', ''))
             corpo = (f'<h1 style="margin:0 0 12px;font-size:20px;color:#1f2937">{escape(assunto)}</h1>'
