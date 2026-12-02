@@ -2258,12 +2258,13 @@ const pngDe = (cv) => new Promise((ok) => cv.toBlob(ok, 'image/png'));
 // ---------------- Grade para o grupo dos motoristas ----------------
 // O Facilities manda UMA imagem (tabela, como a planilha) no grupo do WhatsApp com todos os motoristas.
 // Cada motorista tem uma cor (sempre a mesma), para cada um achar as suas viagens.
-const PER_GRUPO = { manha: ['Manhã', 'viagens até 11:59'], dia: ['Dia inteiro', 'todas as viagens do dia'], abertas: ['Não realizadas', 'viagens do dia ainda não realizadas'] };
+const PER_GRUPO = { manha: ['Manhã', 'viagens até 11:59'], tarde: ['Tarde', 'viagens a partir de 12:00'], dia: ['Dia inteiro', 'todas as viagens do dia'], abertas: ['Não realizadas', 'viagens do dia ainda não realizadas'] };
 const CORES_MOT = ['#f8cbad', '#d0cece', '#bdd7ee', '#c6e0b4', '#ffe699', '#d9c3e9', '#f4b6c2', '#b4e0dc', '#f9d9a6', '#c9c9f2'];
 const corMot = (id) => { const i = S.motoristas.findIndex((x) => x.id === id); return CORES_MOT[(i < 0 ? 0 : i) % CORES_MOT.length]; };
 const viagensGrupo = (data, per) => viagens().filter((v) => v.data === data
   && (per === 'abertas' ? ['enviar', 'enviada'].includes(v.st) : v.st !== 'naorealizada')
-  && (per !== 'manha' || v.hora <= '11:59'));
+  && (per !== 'manha' || v.hora <= '11:59') && (per !== 'tarde' || v.hora >= '12:00'));
+const diaGrupo = (data) => { const d = at(data, '12:00'), w = d.getDay(); return `${DIAS[w]}${w >= 1 && w <= 5 ? '-Feira' : ''}, ${fmtDate(data)}`; };
 // Centro de custo na grade do grupo: os setores de quem vai na viagem (quem viaja + acompanhantes), sem repetir.
 // O setor de quem viaja vem do cadastro (o pedido feito por outra pessoa guarda o centro de custo de quem pediu).
 const setoresViagem = (r) => {
@@ -2308,10 +2309,9 @@ function grupoCanvas(data, per, ls) {
   c.fillStyle = '#ffffff'; c.fillRect(0, 0, W, H);
   c.fillStyle = '#343936'; c.fillRect(0, 0, W, HT);
   c.fillStyle = '#73bc25'; c.fillRect(0, HT - 8, W, 8);
-  const d = at(data, '12:00');
   c.textBaseline = 'middle'; c.textAlign = 'left';
   c.fillStyle = '#ffffff'; c.font = `800 36px ${FONTE}`; c.fillText(`Grade de viagens · ${PER_GRUPO[per][0]}`, M, 42);
-  c.fillStyle = '#c9cfcb'; c.font = `600 24px ${FONTE}`; c.fillText(`${DIAS[d.getDay()]}, ${fmtDate(data)} · Mobilab · Facilities Natulab`, M, 80);
+  c.fillStyle = '#c9cfcb'; c.font = `600 24px ${FONTE}`; c.fillText(`${diaGrupo(data)} · Mobilab · Facilities Natulab`, M, 80);
   let y = HT + M / 2, x = M;
   // cabeçalho da tabela
   COLS.forEach(([t], i) => {
@@ -2342,24 +2342,36 @@ function grupoCanvas(data, per, ls) {
 async function openGradeGrupo() {
   if (!UI.colegas) { try { await colegas(); } catch (e) { /* sem a lista: usa o centro de custo gravado na solicitação */ } }
   const hoje = ymd(new Date());
-  const st = openGradeGrupo.st || (openGradeGrupo.st = { data: hoje, per: new Date().getHours() < 12 ? 'manha' : 'abertas', marcar: true });
+  const st = openGradeGrupo.st || (openGradeGrupo.st = { data: hoje, per: new Date().getHours() < 12 ? 'manha' : 'tarde', marcar: true });
   const vs = viagensGrupo(st.data, st.per), ls = linhasGrupo(vs);
   const novas = vs.filter((v) => v.st === 'enviar');
   const cv = ls.length ? grupoCanvas(st.data, st.per, ls) : null;
+  const COLS_G = [['DATA', 'data', 'dt'], ['HORÁRIO', 'hora', 'dt'], ['ORIGEM', 'origem'], ['DESTINO', 'destino'], ['Nº PASSAGEIROS', 'pax', 'num'], ['PASSAGEIRO', 'pass'], ['CENTRO DE CUSTO', 'cc'], ['MOTORISTA', 'mot', 'mot']];
   openModal(`
-    <h3>${ico('send', 20)} Grade para o grupo dos motoristas</h3>
+    <h3 class="gg-tit">${ico('send', 20)} Grade para o grupo dos motoristas</h3>
     <p class="sub">Uma imagem com as viagens do dia, uma cor por motorista, para enviar no grupo do WhatsApp.</p>
-    <div class="form-grid">
-      <div class="f"><label for="gg_data">Dia</label><input id="gg_data" type="date" value="${st.data}"></div>
-      <div class="f"><label>Período</label><div class="seg" id="gg_per">${Object.entries(PER_GRUPO).map(([k, [l, d]]) => `<button type="button" class="seg-b${st.per === k ? ' on' : ''}" data-p="${k}" title="${d}">${l}</button>`).join('')}</div>
-        <small>${esc(PER_GRUPO[st.per][1])}</small></div>
+    <div class="gg-ctl">
+      <div class="gg-f"><label>Dia</label>
+        <div class="gg-dia"><button type="button" class="gg-nav" id="gg_ant" aria-label="Dia anterior">${ico('left', 16)}</button>
+          <label class="gg-dt"><span>${esc(diaGrupo(st.data))}</span><input id="gg_data" type="date" value="${st.data}" aria-label="Escolher o dia"></label>
+          <button type="button" class="gg-nav" id="gg_prox" aria-label="Próximo dia">${ico('right', 16)}</button></div></div>
+      <div class="gg-f"><label>Período</label>
+        <div class="gg-per"><div class="seg" id="gg_per">${Object.entries(PER_GRUPO).map(([k, [l, d]]) => `<button type="button" class="seg-b${st.per === k ? ' on' : ''}" data-p="${k}" title="${d}">${l}</button>`).join('')}</div>
+          <small>${esc(PER_GRUPO[st.per][1])}</small></div></div>
     </div>
-    ${cv ? `<div class="gg-prev"><img src="${cv.toDataURL('image/png')}" alt="Prévia da grade para o grupo"></div>` : '<div class="empty">Nenhuma viagem neste dia e período.</div>'}
-    ${cv && novas.length ? `<label class="check" style="margin-top:12px"><input type="checkbox" id="gg_mk" ${st.marcar ? 'checked' : ''}> <span>Ao enviar, marcar ${novas.length === 1 ? '1 viagem' : `${novas.length} viagens`} como <b>Enviada</b> e mandar a confirmação por e-mail aos colaboradores</span></label>` : ''}
+    ${cv ? `<div class="gg-prev">
+      <div class="gg-hd"><b>Grade de viagens · ${esc(PER_GRUPO[st.per][0])}</b><span>${esc(diaGrupo(st.data))} · Mobilab · Facilities Natulab</span></div>
+      <div class="gg-tw"><table class="gg-tb"><thead><tr>${COLS_G.map(([h]) => `<th>${h}</th>`).join('')}</tr></thead>
+        <tbody>${ls.map((l) => `<tr>${COLS_G.map(([, k, c]) => `<td class="${c || ''}"${c === 'mot' ? ` style="background:${l.cor}"` : ''}>${esc(l[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      <small class="gg-rod">${ls.length} ${ls.length === 1 ? 'viagem' : 'viagens'} · prévia da imagem</small></div>` : '<div class="empty">Nenhuma viagem neste dia e período.</div>'}
+    ${cv && novas.length ? `<label class="check gg-mk"><input type="checkbox" id="gg_mk" ${st.marcar ? 'checked' : ''}> <span>Ao enviar, marcar ${novas.length === 1 ? '1 viagem' : `${novas.length} viagens`} como <b>Enviada</b> e mandar a confirmação por e-mail aos colaboradores</span></label>` : ''}
     <div class="modal-acts"><button class="btn" id="cx">Fechar</button>
       ${cv ? `<button class="btn" id="ggb">${ico('download', 16)} Baixar imagem</button><button class="btn green" id="ggw">${ico('send', 16)} Enviar no grupo</button>` : ''}</div>`, true);
   $('#cx').onclick = () => { closeModal(); route(); };
   $('#gg_data').onchange = (e) => { if (e.target.value) { st.data = e.target.value; openGradeGrupo(); } };
+  const passo = (n) => { st.data = ymd(addDays(at(st.data, '12:00'), n)); openGradeGrupo(); };
+  $('#gg_ant').onclick = () => passo(-1);
+  $('#gg_prox').onclick = () => passo(1);
   document.querySelectorAll('#gg_per [data-p]').forEach((b) => { b.onclick = () => { st.per = b.dataset.p; openGradeGrupo(); }; });
   if (!cv) return;
   if ($('#gg_mk')) $('#gg_mk').onchange = (e) => { st.marcar = e.target.checked; };
