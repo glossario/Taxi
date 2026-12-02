@@ -63,6 +63,7 @@ class Pessoa(Base):
     sem_email: Mapped[bool] = mapped_column(Boolean, default=False)  # conta sem caixa de e-mail (identificada pelo UPN)
     senha_hash: Mapped[str] = mapped_column(String(200), default='')  # login por senha do Mobilab (antes do Entra). Só o hash (scrypt).
     cc_sap: Mapped[str] = mapped_column(String(10), default='')  # centro de custo SAP escolhido pela TI; vazio = automático pelo setor
+    aprovador_email: Mapped[str] = mapped_column(String(200), default='')  # quem aprova as viagens desta pessoa, escolhido pela TI (vale mais que o cargo)
 
 
 class CentroCusto(Base):
@@ -154,7 +155,8 @@ def migrar():
                     "login varchar(100) not null default ''", "cargo varchar(200) not null default ''", "gestor_email varchar(200) not null default ''",
                     "gestor_nome varchar(200) not null default ''", "ou varchar(300) not null default ''", "travado boolean not null default false",
                     "matricula varchar(30) not null default ''", "sem_email boolean not null default false",
-                    "senha_hash varchar(200) not null default ''", "cc_sap varchar(10) not null default ''"):
+                    "senha_hash varchar(200) not null default ''", "cc_sap varchar(10) not null default ''",
+                    "aprovador_email varchar(200) not null default ''"):
             c.execute(text(f'alter table pessoas add column if not exists {col}'))
 
 
@@ -228,6 +230,10 @@ def aprovador_de(s, p):
     Se ninguém na cadeia tiver, fica o gestor imediato (o Facilities acompanha)."""
     if not p:
         return None
+    if p.aprovador_email:  # escolhido pela TI: vale mesmo sem cargo de liderança
+        a = s.get(Pessoa, p.aprovador_email)
+        if a and a.ativo and a.email != p.email:
+            return {'nome': a.nome, 'email': a.email}
     vistos, atual = {p.email}, p.gestor_email
     for _ in range(10):
         if not atual or atual in vistos:
@@ -1152,7 +1158,7 @@ def _ti_consulta(request):
 def _linha_usuario(p):
     return {'email': p.email, 'nome': p.nome, 'cc': p.cc, 'origem': p.origem, 'ativo': p.ativo, 'cargo': p.cargo, 'gestor': p.gestor_nome,
             'gestor_email': p.gestor_email, 'login': p.login, 'travado': p.travado, 'matricula': p.matricula, 'sem_email': p.sem_email,
-            'perfil': p.perfil or '', 'padrao': config.perfil_de(p.email), 'cc_sap': p.cc_sap or '',
+            'perfil': p.perfil or '', 'padrao': config.perfil_de(p.email), 'cc_sap': p.cc_sap or '', 'aprovador_email': p.aprovador_email or '',
             'ultimo_login': p.ultimo_login.astimezone(config.FUSO).strftime('%d/%m/%Y %H:%M') if p.ultimo_login else ''}
 
 
@@ -1206,6 +1212,15 @@ async def salvar_usuario(request: Request):
                 return JSONResponse({'erro': 'Gestor não encontrado. Escolha alguém da lista de usuários.'}, status_code=400)
             dados_mudaram |= ge != p.gestor_email
             p.gestor_email, p.gestor_nome = ge, (gp.nome if gp else '')
+        if 'aprovador_email' in c:  # aprovador escolhido pela TI: vazio = o primeiro líder acima pelo cargo
+            ae = str(c['aprovador_email'] or '').strip().lower()
+            if ae == email:
+                s.rollback()
+                return JSONResponse({'erro': 'A pessoa não pode aprovar as próprias viagens.'}, status_code=400)
+            if ae and not s.get(Pessoa, ae):
+                s.rollback()
+                return JSONResponse({'erro': 'Aprovador não encontrado. Escolha alguém da lista de usuários.'}, status_code=400)
+            p.aprovador_email = ae
         if 'cc_sap' in c:  # centro de custo SAP: vazio = automático pelo setor
             cs = str(c['cc_sap'] or '').strip()
             if cs and not s.get(CentroCusto, cs):

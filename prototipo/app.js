@@ -3425,6 +3425,10 @@ const Usr = {
       if (dados.gestor_email && !g) throw new Error('Gestor não encontrado. Escolha alguém da lista de usuários.');
       u.gestor_email = dados.gestor_email; u.gestor = g ? g.nome : '';
     }
+    if (dados.aprovador_email !== undefined) {
+      if (dados.aprovador_email && dados.aprovador_email === email) throw new Error('A pessoa não pode aprovar as próprias viagens.');
+      u.aprovador_email = dados.aprovador_email;
+    }
     if (dados.travado !== undefined) u.travado = dados.travado;
     if (dados.perfil !== undefined) u.perfil = dados.perfil;
     if (dados.ativo !== undefined) u.ativo = dados.ativo;
@@ -3524,6 +3528,7 @@ async function renderUsuarios(page) {
     const setores = [...new Set(us.map((x) => x.cc).filter(Boolean))].sort((x, y) => x.localeCompare(y));
     const gtxt = (x) => `${x.nome} <${x.email}>`;
     const g0 = us.find((x) => x.email === u.gestor_email);
+    const a0 = us.find((x) => x.email === u.aprovador_email);
     openModal(`<h3>${novo ? 'Novo usuário' : 'Editar usuário'}</h3>
       <p class="sub">${novo ? 'Cadastre antes do primeiro login ou para quem não está no AD.' : 'Ajuste setor, cargo, gestor e perfil quando houver mudança.'} Os dados editados aqui valem mais que os do AD.</p>
       <div class="form-grid">
@@ -3543,6 +3548,8 @@ async function renderUsuarios(page) {
         <div class="f full"><label>Gestor imediato <small>(aprova as viagens intermunicipais)</small></label>
           <input class="input" id="ue_gestor" list="ue_gestores" value="${g0 ? esc(gtxt(g0)) : ''}" placeholder="Digite o nome e escolha na lista">
           <datalist id="ue_gestores">${us.filter((x) => x.email !== u.email && x.ativo).map((x) => `<option value="${esc(gtxt(x))}">`).join('')}</datalist></div>
+        <div class="f full"><label for="ue_aprov">Aprovador das viagens <small>(opcional: vale mais que o cargo; em branco, aprova o primeiro líder acima)</small></label>
+          <input class="input" id="ue_aprov" list="ue_gestores" value="${a0 ? esc(gtxt(a0)) : ''}" placeholder="Em branco = automático pela liderança"></div>
         <div class="f"><label>Perfil</label>${adm ? `<input class="input" id="ue_perfil" value="Super Admin" readonly title="Conta do Mobilab: nível máximo, não muda">`
           : `<select class="input" id="ue_perfil">${perfisQueDou().map(([k, l]) => `<option value="${k}" ${(u.perfil || u.padrao || 'colaborador') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`}</div>
         <div class="f"><label>Acesso</label><input class="input" value="${u.ativo ? 'Ativo' : 'Bloqueado'}${adm ? '' : ' (vem do Entra ID)'}" readonly></div>
@@ -3567,8 +3574,11 @@ async function renderUsuarios(page) {
       const gm = gv.match(/<([^>]+)>/);
       const ge = gv ? (gm ? gm[1] : gv).trim().toLowerCase() : '';
       if (gv && !us.some((x) => x.email === ge)) { $('#uemsg').innerHTML = '<div class="msg-box bad">Escolha o gestor na lista (digite o nome e clique na sugestão).</div>'; return; }
+      const av = $('#ue_aprov').value.trim(), am = av.match(/<([^>]+)>/);
+      const ae = av ? (am ? am[1] : av).trim().toLowerCase() : '';
+      if (av && !us.some((x) => x.email === ae)) { $('#uemsg').innerHTML = '<div class="msg-box bad">Escolha o aprovador na lista (digite o nome e clique na sugestão).</div>'; return; }
       const dados = { email: $('#ue_email').value.trim().toLowerCase(), nome: $('#ue_nome').value.trim(), login: $('#ue_login').value.trim(),
-        cc: $('#ue_cc').value.trim(), cargo: $('#ue_cargo').value.trim(), gestor_email: ge, perfil: adm ? 'ti' : $('#ue_perfil').value,
+        cc: $('#ue_cc').value.trim(), cargo: $('#ue_cargo').value.trim(), gestor_email: ge, aprovador_email: ae, perfil: adm ? 'ti' : $('#ue_perfil').value,
         travado: $('#ue_trava').checked, ...($('#ue_ccsap') ? { cc_sap: $('#ue_ccsap').value } : {}) };
       try {
         await Usr.salvar(dados);

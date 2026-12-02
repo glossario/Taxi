@@ -166,6 +166,36 @@ def _token_app():
     return t['access_token']
 
 
+def enviar_email(remetente, para, assunto, texto, html):
+    """Envia pelo Microsoft Graph em nome da caixa do noreply (permissão de aplicativo Mail.Send).
+    Não usa senha nem SMTP: vale a credencial do aplicativo do Mobilab no Entra."""
+    tk = _token_app()
+    corpo = {'message': {'subject': assunto, 'body': {'contentType': 'HTML', 'content': html or escape_txt(texto)},
+                         'toRecipients': [{'emailAddress': {'address': para}}]}, 'saveToSentItems': False}
+    req = urllib.request.Request(f'{GRAPH}/users/{urllib.parse.quote(remetente)}/sendMail', data=json.dumps(corpo).encode(), method='POST')
+    req.add_header('Authorization', f'Bearer {tk}')
+    req.add_header('Content-Type', 'application/json')
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            r.read()
+    except urllib.error.HTTPError as ex:
+        try:
+            err = json.loads(ex.read().decode()).get('error') or {}
+        except ValueError:
+            err = {}
+        msg = f"Microsoft Graph respondeu {ex.code}: {err.get('code', '')} {str(err.get('message', ''))[:200]}".strip()
+        if ex.code in (401, 403):
+            raise SemPermissao(msg + ' (falta a permissão de aplicativo Mail.Send com consentimento do administrador)') from None
+        raise ErroEntra(msg) from None
+    except (urllib.error.URLError, TimeoutError) as ex:
+        raise ErroEntra(f'Sem conexão com a Microsoft: {ex}') from None
+
+
+def escape_txt(t):
+    from html import escape
+    return '<pre style="font-family:inherit;white-space:pre-wrap">' + escape(t or '') + '</pre>'
+
+
 def foto_app(email):
     """Foto de perfil de qualquer pessoa (permissão de aplicativo User.Read.All). Procura pelo UPN e, se não achar, pelo e-mail."""
     tk = _token_app()

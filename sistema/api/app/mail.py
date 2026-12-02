@@ -1,10 +1,10 @@
-"""Envio de e-mail pelo noreply (smtp.office365.com, STARTTLS). A senha vem de um arquivo secreto, nunca do código."""
+"""Envio de e-mail pelo noreply: Microsoft Graph (padrão) ou SMTP (smtp.office365.com, STARTTLS). Credenciais em arquivos secretos, nunca no código."""
 import smtplib
 import ssl
 from email.message import EmailMessage
 from html import escape
 
-from . import config
+from . import config, entra
 from .db import Email, Sessao
 
 
@@ -16,8 +16,23 @@ def _credenciais():
     return linhas[0], linhas[1]
 
 
+def _por_smtp(user, senha, para, assunto, texto, html):
+    m = EmailMessage()
+    m['From'] = f'Mobilab · Natulab <{user}>'
+    m['To'] = para
+    m['Subject'] = assunto
+    m.set_content(texto)
+    m.add_alternative(html, subtype='html')
+    with smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, timeout=30) as s:
+        s.starttls(context=ssl.create_default_context())
+        s.login(user, senha)
+        s.send_message(m)
+
+
 def enviar(email_id: int, para: str, assunto: str, texto: str, html: str):
-    """Roda em segundo plano. Registra o resultado na tabela emails (sem nunca gravar a senha)."""
+    """Roda em segundo plano. Registra o resultado na tabela emails (sem nunca gravar a senha).
+    Sai pelo Microsoft Graph (EMAIL_VIA=graph, padrão): a Microsoft bloqueou o login por senha (SMTP AUTH)
+    da conta noreply em 01/12/2026. EMAIL_VIA=smtp volta ao envio por usuário e senha."""
     situacao, erro = 'enviado', ''
     if not config.SMTP_ENVIAR:  # modo de teste: não envia e guarda o texto (com o link) para conferência
         situacao, erro = 'desligado', f'Envio desligado (SMTP_ENVIAR=0). Conteúdo:\n{texto}'
@@ -26,16 +41,10 @@ def enviar(email_id: int, para: str, assunto: str, texto: str, html: str):
             user, senha = _credenciais()
             if config.EMAIL_REDIRECIONAR:  # testes com usuários reais: ninguém de verdade recebe
                 assunto, para = f'[TESTE → {para}] {assunto}', config.EMAIL_REDIRECIONAR
-            m = EmailMessage()
-            m['From'] = f'Mobilab · Natulab <{user}>'
-            m['To'] = para
-            m['Subject'] = assunto
-            m.set_content(texto)
-            m.add_alternative(html, subtype='html')
-            with smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, timeout=30) as s:
-                s.starttls(context=ssl.create_default_context())
-                s.login(user, senha)
-                s.send_message(m)
+            if config.EMAIL_VIA == 'graph' and entra.ligado():
+                entra.enviar_email(user, para, assunto, texto, html)
+            else:
+                _por_smtp(user, senha, para, assunto, texto, html)
         except Exception as ex:  # noqa: BLE001
             situacao, erro = 'erro', f'{type(ex).__name__}: {ex}'[:500]
     with Sessao() as s:
