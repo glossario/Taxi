@@ -1703,11 +1703,10 @@ function renderPainel(page) {
     <article class="cf${bad ? ' bad' : ''}${abertos.has(key) ? ' on' : ''}" ${attr} data-ck="${esc(key)}" data-q="${esc(q.toLowerCase())}">
       <div class="cf-top">
         <span class="cf-hora"><b>${esc(hora)}</b><small>${dataCurta(data)}</small></span>
-        <span class="cf-tt"><b class="cf-rota">${rota}</b><span class="cf-meta">${meta}</span></span>
+        <span class="cf-tt"><b class="cf-rota">${rota}</b><span class="cf-meta">${meta}${quickRs ? (() => { const j = [...new Set(quickRs.map((r) => (r.just || '').trim()).filter(Boolean))].join(' · '); return j ? `${sep}<span class="cf-mj" title="${esc(j)}">${esc(j)}</span>` : ''; })() : ''}</span></span>
         <span class="cf-pills">${chips}<span class="cf-pill"><i></i>Pendente</span></span>
       </div>
-      ${quickRs ? quick(quickRs) : ''}
-      <div class="cf-det">${det}</div>
+      <div class="cf-det">${quickRs ? quick(quickRs) : ''}${det}</div>
       <div class="cf-bar">
         <button class="cf-ver" type="button" aria-expanded="${abertos.has(key)}">${abertos.has(key) ? 'Ocultar detalhes' : 'Ver detalhes'} ${ico('down', 14)}</button>
         <span class="cf-acts">${acts}</span>
