@@ -107,7 +107,7 @@ const tamCurto = (t) => ITEM_TAM[t].l.split(' ')[0].toLowerCase();
 const bagTxt = (r) => (BAG[r.bag] ? (r.bag === 'nenhuma' ? 'N/A' : BAG[r.bag].l) : String(r.bag || '').trim() || 'N/A');
 const bagCurto = (r) => { const t = bagTxt(r); return t.length > 28 ? `${t.slice(0, 27)}…` : t; };
 const cargaPts = (r) => (r.tipo === 'moto' ? ITEM_TAM[r.tam].p * r.vol : 0);
-const resumo = (r) => (r.tipo === 'moto' ? `${r.vol}× ${r.item} (${tamCurto(r.tam)})` : `${r.pax} pax · ${bagCurto(r)}`);
+const resumo = (r) => (r.tipo === 'moto' ? `${esc(r.vol)}× ${r.item} (${tamCurto(r.tam)})` : `${esc(r.pax)} pax · ${bagCurto(r)}`);
 const veic = (id) => VEICULOS.find((v) => v.id === id);
 const mot = (id) => S.motoristas.find((m) => m.id === id);
 const fmtFone = (d) => (!d ? '—' : d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d);
@@ -938,7 +938,7 @@ function renderAgenda(page) {
       const sel = UI.sel && UI.sel.d === ds && UI.sel.h === s.hora;
       out.push({ hora: s.hora, titulo: `${curto(p[0])} → ${curto(p[p.length - 1])}`, rota: rotaTxt(p),
         cls: i.my ? `ev-${CV_COR(i.my.status)}` : 'ev-fixo', passado: i.cls === 'indisp' && !i.my, foi: at(ds, s.hora) < agora, sel,
-        sub: i.my ? `Minha viagem · ${STATUS[i.my.status]}` : `${i.occ}/${i.cap} lugares`, attr: `data-d="${ds}" data-h="${s.hora}"` });
+        sub: i.my ? `Minha viagem · ${STATUS[i.my.status]}` : `${i.occ}/${i.cap} lugares`, attr: `data-d="${ds}" data-h="${esc(s.hora)}"` });
     });
     if (UI.minhas) minhasTodas.filter((r) => r.data === ds && !ja.has(r.id) && noPer(r.hora)).forEach((r) => {
       const m = mot(r.motorista), st = CV_COR(r.status);
@@ -950,7 +950,7 @@ function renderAgenda(page) {
   };
   const evCls = (e) => `ev ${e.cls}${e.passado || e.foi ? ' ev-passado' : ''}${e.foi ? ' ev-foi' : ''}${e.sel ? ' ev-sel' : ''}`;
   const evHtml = (e, estilo = '') => `<button type="button" class="${evCls(e)}" ${e.foi ? 'disabled tabindex="-1"' : e.attr} title="${esc(e.rota)}"${estilo ? ` style="${estilo}"` : ''}>
-      <span class="ev-linha"><b>${e.hora}</b><small>${esc(e.sub)}</small></span><span class="ev-titulo">${esc(e.titulo)}</span></button>`;
+      <span class="ev-linha"><b>${esc(e.hora)}</b><small>${esc(e.sub)}</small></span><span class="ev-titulo">${esc(e.titulo)}</span></button>`;
   const porDia = days.map((d) => ({ d, ds: ymd(d), evs: eventosDo(ymd(d)) }));
   const cabDia = (d, ds, curto2) => `<button type="button" class="cv-dh${ds === todayStr ? ' cv-hj' : ''}" data-dia="${ds}"${ds < todayStr ? ' disabled' : ''}>${curto2 ? DIAS[d.getDay()].slice(0, 3) : DIAS[d.getDay()]}<b>${pad(d.getDate())}/${pad(d.getMonth() + 1)}</b></button>`;
 
@@ -996,7 +996,7 @@ function renderAgenda(page) {
     const comEv = porDia.filter((x) => x.evs.length);
     return `<div class="cv-scroll" id="cvs">${comEv.length ? `<table class="cv-lista"><tbody>${comEv.map(({ d, ds, evs }) => `
       <tr class="cv-ld"><th colspan="2">${DIAS[d.getDay()]}${ds === todayStr ? ' <span class="hoje">Hoje</span>' : ''}</th><th>${fmtDate(ds)}</th></tr>
-      ${evs.map((e) => `<tr class="cv-li${e.passado || e.foi ? ' ev-passado' : ''}${e.foi ? ' cv-foi' : ''}"><td class="cv-lh">${e.hora}</td><td class="cv-lp"><i class="${e.cls.split(' ')[0]}"></i></td>
+      ${evs.map((e) => `<tr class="cv-li${e.passado || e.foi ? ' ev-passado' : ''}${e.foi ? ' cv-foi' : ''}"><td class="cv-lh">${esc(e.hora)}</td><td class="cv-lp"><i class="${e.cls.split(' ')[0]}"></i></td>
         <td>${evHtml(e)}</td></tr>`).join('')}`).join('')}</tbody></table>` : '<div class="cv-vazio">Nenhuma corrida neste período.</div>'}</div>`;
   };
 
@@ -1193,7 +1193,7 @@ function openSlot(data, hora, preset) {
     }
     if (m === 'bv') {
       const s = bvSlot();
-      $('#rtinfo').innerHTML = s ? `Volta <b>${esc(siteName(d))} → ${esc(siteName(volta))}</b> às <b>${s.hora}</b> — 1º horário da grade após ${fmtMin(Number($('#rpe').value))} no destino (chegada prevista até ${esc(chegadaDe(hora) || hora)}).`
+      $('#rtinfo').innerHTML = s ? `Volta <b>${esc(siteName(d))} → ${esc(siteName(volta))}</b> às <b>${esc(s.hora)}</b> — 1º horário da grade após ${fmtMin(Number($('#rpe').value))} no destino (chegada prevista até ${esc(chegadaDe(hora) || hora)}).`
         : `<span class="bad-t">Nenhum horário da grade de ${esc(siteName(d))} para ${esc(siteName(volta))} neste dia depois de ${fmtMin(Number($('#rpe').value))}. Escolha “Retorno em outro horário”.</span>`;
       return;
     }
@@ -1202,7 +1202,7 @@ function openSlot(data, hora, preset) {
     const firstOk = (ls.find((s) => !s.why) || {}).hora;
     // "Outro horário": fora da grade → volta de táxi na cidade, no horário que a pessoa informar
     const sel = prev === 'OUTRO' || !firstOk ? 'OUTRO' : ls.some((x) => x.hora === prev && !x.why) ? prev : firstOk;
-    $('#rth').innerHTML = ls.map((s) => `<option value="${s.hora}" ${s.why ? 'disabled' : ''} ${s.hora === sel ? 'selected' : ''}>${s.hora} — ${esc(rotaTxt(s.paradas, true))}${s.why ? ` (${s.why})` : ` · ${capSlot(s.occ) - s.occ} vagas`}</option>`).join('')
+    $('#rth').innerHTML = ls.map((s) => `<option value="${esc(s.hora)}" ${s.why ? 'disabled' : ''} ${s.hora === sel ? 'selected' : ''}>${esc(s.hora)} — ${esc(rotaTxt(s.paradas, true))}${s.why ? ` (${s.why})` : ` · ${capSlot(s.occ) - s.occ} vagas`}</option>`).join('')
       + `<option value="OUTRO" ${sel === 'OUTRO' ? 'selected' : ''}>Outro horário (informar) — táxi</option>`;
     const taxiH = sel === 'OUTRO';
     $('#rtht').hidden = !taxiH;
@@ -1289,11 +1289,11 @@ function openSlot(data, hora, preset) {
       if (ret.taxi) r2.tipo = 'cidade'; // volta para fora da grade = táxi na cidade
       if (ret.bv) { r.bv = ret.bv; if (!ret.taxi) r2.bv = ret.bv; }
       S.reqs.push(r2);
-      audit('Solicitação criada (retorno)', r2.id, '', `${TIPOS[r2.tipo]} ${fmtDT(ret.data, ret.hora)} · retorno de ${r.id}`);
+      audit('Solicitação criada (retorno)', r2.id, '', `${TIPOS[r2.tipo]} ${fmtDT(ret.data, ret.hora)} · retorno de ${esc(r.id)}`);
     }
     UI.res = null; UI.sel = null;
     save(); closeModal(); route();
-    toast(ret ?`${r.id} (ida) e ${r.par} (retorno) enviadas — aguardando análise.` : `${r.id} enviada — aguardando análise do Facilities.`);
+    toast(ret ?`${esc(r.id)} (ida) e ${esc(r.par)} (retorno) enviadas — aguardando análise.` : `${esc(r.id)} enviada — aguardando análise do Facilities.`);
   };
 }
 
@@ -1447,11 +1447,11 @@ function openAvulsa() {
       const r2 = { ...r, id: newReqId(), data: ret.data, hora: ret.hora, origem: r.destino, destino: ret.volta, excecao: false, perna: 'volta', par: r.id };
       Object.assign(r, { perna: 'ida', par: r2.id });
       S.reqs.push(r2);
-      audit('Solicitação criada (retorno)', r2.id, '', `${TIPOS[tipo]} ${fmtDT(ret.data, ret.hora)} · retorno de ${r.id}`);
+      audit('Solicitação criada (retorno)', r2.id, '', `${TIPOS[tipo]} ${fmtDT(ret.data, ret.hora)} · retorno de ${esc(r.id)}`);
     }
     save(); closeModal(); route();
-    toast(r.gestor ? `${r.id} enviada para aprovação do seu gestor (${r.gestor.nome}).`
-      : ret ? `${r.id} (ida) e ${r.par} (retorno) enviadas — aguardando análise.` : `${r.id} enviada${r.bv ? ' (bate-volta)' : ''}${excecao ? ' como exceção' : ''} — aguardando análise.`);
+    toast(r.gestor ? `${esc(r.id)} enviada para aprovação do seu gestor (${r.gestor.nome}).`
+      : ret ? `${esc(r.id)} (ida) e ${esc(r.par)} (retorno) enviadas — aguardando análise.` : `${esc(r.id)} enviada${r.bv ? ' (bate-volta)' : ''}${excecao ? ' como exceção' : ''} — aguardando análise.`);
   };
 }
 
@@ -1503,9 +1503,9 @@ function openDetalhe(id) {
     // mesma regra do servidor: corrida já alocada (veículo e motorista) e 30 min ou menos para a saída
     const tarde = !!(r.veiculo && r.motorista) && ['confirmada', 'andamento'].includes(r.status) && new Date() >= new Date(at(r.data, r.hora).getTime() - CANCEL_MIN * 60000);
     if (tarde) { if (!(await avisoCancelTardio(r))) { openDetalhe(r.id); return; } }
-    else if (!confirm(`Cancelar ${r.id}?`)) return;
+    else if (!confirm(`Cancelar ${esc(r.id)}?`)) return;
     const alvo = [r];
-    if (par && ['analise', 'gestor', 'confirmada', 'reagendada'].includes(par.status) && at(par.data, par.hora) > new Date() && confirm(`Cancelar também ${r.perna === 'ida' ? 'o retorno' : 'a ida'} ${par.id}?`)) alvo.push(par);
+    if (par && ['analise', 'gestor', 'confirmada', 'reagendada'].includes(par.status) && at(par.data, par.hora) > new Date() && confirm(`Cancelar também ${r.perna === 'ida' ? 'o retorno' : 'a ida'} ${esc(par.id)}?`)) alvo.push(par);
     alvo.forEach((x) => { audit('Cancelada pelo solicitante', x.id, STATUS[x.status], 'Cancelada'); x.status = 'cancelada'; x.motivo = 'Cancelada pelo solicitante'; });
     emailStatus(alvo, 'cancelada', { tarde });
     save(); closeModal(); route(); toast(`${alvo.map((x) => x.id).join(' e ')} cancelada${alvo.length > 1 ? 's' : ''}${tarde ? ' — custeada no centro de custo por cancelamento pós-prazo' : ''}.`);
@@ -1572,8 +1572,8 @@ async function openEditarFac(id) {
       r.pax = pax; r.nomes = nomes;
       if (acomp) r.acomp = acomp; else delete r.acomp;
     }
-    audit('Alterada pelo Facilities', r.id, `CC ${antes.cc || '—'} · ${antes.pax} pax`, `CC ${r.cc || '—'} · ${r.pax} pax`);
-    save(); closeModal(); route(); toast(`${r.id} alterada.`);
+    audit('Alterada pelo Facilities', r.id, `CC ${antes.cc || '—'} · ${esc(antes.pax)} pax`, `CC ${r.cc || '—'} · ${esc(r.pax)} pax`);
+    save(); closeModal(); route(); toast(`${esc(r.id)} alterada.`);
   };
 }
 // Aviso de cancelamento pós-prazo (30 min ou menos antes da saída): a corrida é custeada no centro de custo da pessoa.
@@ -1620,7 +1620,7 @@ function vehicleOptions(tipo, pax, bagPts, data, hora, ignoreIds, dur) {
     const occ = busy('veiculo', v.id, data, hora, ignoreIds, dur);
     const why = !fits ? (v.cap < pax ? ' — capacidade insuficiente' : ' — porta-malas insuficiente') : occ ? ' — já alocado neste horário' : '';
     const cap = v.tipo === 'moto' ? `carga ${v.bag} pts` : `${v.cap} lugares`;
-    return `<option value="${v.id}" ${!fits || occ ? 'disabled' : ''}${best && best.id === v.id ? ' selected' : ''}>${esc(v.nome)} (${cap})${v.tipo === 'moto' && !fits ? ' — carga insuficiente' : why}</option>`;
+    return `<option value="${esc(v.id)}" ${!fits || occ ? 'disabled' : ''}${best && best.id === v.id ? ' selected' : ''}>${esc(v.nome)} (${cap})${v.tipo === 'moto' && !fits ? ' — carga insuficiente' : why}</option>`;
   }).join('');
 }
 // Veículo que o motorista usa (cadastro em Motoristas)
@@ -1660,7 +1660,7 @@ function driverOptions(tipo, data, hora, ignoreIds, dur) {
   if (!list.length) return '<option value="" disabled selected>Nenhum motorista ativo — cadastre em “Motoristas”</option>';
   return list.map((m) => {
     const occ = busy('motorista', m.id, data, hora, ignoreIds, dur);
-    return `<option value="${m.id}" ${occ ? 'disabled' : ''}>${esc(m.nome)}${veicDoMot(m) ? ` · ${esc(veicTxt(veicDoMot(m)))}` : ''}${occ ? ' — ocupado' : ''}</option>`;
+    return `<option value="${esc(m.id)}" ${occ ? 'disabled' : ''}>${esc(m.nome)}${veicDoMot(m) ? ` · ${esc(veicTxt(veicDoMot(m)))}` : ''}${occ ? ' — ocupado' : ''}</option>`;
   }).join('');
 }
 
@@ -1724,7 +1724,7 @@ function renderPainel(page) {
 
   // ---- Entre sites: agrupado por horário da grade
   const groups = {};
-  pend.filter((r) => r.tipo === 'grade').forEach((r) => { (groups[`${r.data} ${r.hora}`] ||= []).push(r); });
+  pend.filter((r) => r.tipo === 'grade').forEach((r) => { (groups[`${esc(r.data)} ${esc(r.hora)}`] ||= []).push(r); });
   const itensG = Object.keys(groups).sort().map((k) => {
     const rs = groups[k]; const [data, hora] = k.split(' ');
     const pax = rs.reduce((s, r) => s + r.pax, 0);
@@ -1740,7 +1740,7 @@ function renderPainel(page) {
       meta: `<span class="id">${esc(idsTxt(rs))}</span><em>${esc(nomes(rs))}</em>${sep}<span>${ico('users', 13)} ${pax} ${pax === 1 ? 'passageiro' : 'passageiros'}</span>${sep}<span>${ico('mala', 13)} ${esc(bag1)}</span>`,
       chips: (rs.length > 1 ? `<span class="cf-pill g"><i></i>Grupo: ${esc(setores.join(' + '))}</span>` : '') + (!anyVeh ? '<span class="cf-pill r"><i></i>Sem veículo</span>' : ''),
       quickRs: rs,
-      det: `<ul class="cf-pess">${rs.map((r) => `<li><b>${esc(r.id)}</b><span>${esc(r.nome)}</span><small>${esc(r.cc)}</small><small>${esc(siteName(r.origem))} → ${esc(siteName(r.destino))} · ${r.pax} pax · ${esc(bagCurto(r))}</small>${r.perna ? `<span class="tag">${pernaTxt(r)} · ${esc(r.par)}</span>` : ''}</li>`).join('')}</ul>
+      det: `<ul class="cf-pess">${rs.map((r) => `<li><b>${esc(r.id)}</b><span>${esc(r.nome)}</span><small>${esc(r.cc)}</small><small>${esc(siteName(r.origem))} → ${esc(siteName(r.destino))} · ${esc(r.pax)} pax · ${esc(bagCurto(r))}</small>${r.perna ? `<span class="tag">${pernaTxt(r)} · ${esc(r.par)}</span>` : ''}</li>`).join('')}</ul>
         <div class="cf-info"><span>Total: <b>${pax} ${pax === 1 ? 'passageiro' : 'passageiros'}</b></span><span>Bagagem: <b>${esc(bagsTxt)}</b></span><span>Veículo indicado: <b>${pax > CAP_PADRAO ? `Spin (passou de ${CAP_PADRAO})` : `carro de ${CAP_PADRAO} vagas`}</b></span></div>`,
       acts: anyVeh ? `${selMot('carro', driverOptions('carro', data, hora, ids), vehicleOptions('carro', pax, bagPts, data, hora, ids))}
           <button class="cf-rec no-g" type="button">Recusar</button><button class="cf-ok ok-g" type="button">${ico('check', 15)} Confirmar${rs.length > 1 ? ' grupo' : ''}</button>`
@@ -1778,8 +1778,8 @@ function renderPainel(page) {
   const itensA = av.map((r) => {
     const t = r.tipo === 'moto' ? 'moto' : 'carro';
     const html = card({
-      key: `a:${r.id}`, attr: `data-id="${esc(r.id)}"`, hora: r.hora, data: r.data, rota: rotaHtml([[siteName(r.origem), siteName(r.destino)]]),
-      meta: `<span class="id">${esc(r.id)}</span><em>${esc(r.nome)}</em>${sep}<span>${ico('users', 13)} ${r.pax} ${r.pax === 1 ? 'passageiro' : 'passageiros'}</span>${sep}<span>${ico('mala', 13)} ${esc(bagCurto(r))}</span>`,
+      key: `a:${esc(r.id)}`, attr: `data-id="${esc(r.id)}"`, hora: r.hora, data: r.data, rota: rotaHtml([[siteName(r.origem), siteName(r.destino)]]),
+      meta: `<span class="id">${esc(r.id)}</span><em>${esc(r.nome)}</em>${sep}<span>${ico('users', 13)} ${esc(r.pax)} ${r.pax === 1 ? 'passageiro' : 'passageiros'}</span>${sep}<span>${ico('mala', 13)} ${esc(bagCurto(r))}</span>`,
       chips: `<span class="cf-pill n"><i></i>${esc(TIPOS[r.tipo])}</span>${r.bv ? '<span class="cf-pill g"><i></i>Bate-volta</span>' : ''}${r.excecao ? '<span class="cf-pill r"><i></i>Fora do prazo</span>' : ''}${r.retro ? '<span class="cf-pill r"><i></i>Retroativa</span>' : ''}`,
       quickRs: [r],
       det: `<ul class="cf-pess"><li><b>${esc(r.id)}</b><span>${esc(r.nome)}</span><small>${esc(r.cc)}</small>${r.perna ? `<span class="tag">${pernaTxt(r)} · ${esc(r.par)}</span>` : ''}</li>
@@ -1788,7 +1788,7 @@ function renderPainel(page) {
         ${r.excecao ? '<div class="cf-info"><span class="cf-alerta">Pedido fora do prazo mínimo — requer autorização excepcional.</span></div>' : ''}`,
       acts: `${selMot(t, driverOptions(t, r.data, r.hora, [r.id], durOf(r)), vehicleOptions(t, r.pax, 0, r.data, r.hora, [r.id], durOf(r)))}
         <button class="cf-rec no-a" type="button">Recusar</button><button class="cf-ok ok-a" type="button">${ico('check', 15)} ${r.tipo === 'moto' ? 'Aprovar e gerar OS' : r.retro ? 'Registrar como realizada' : 'Confirmar'}</button>`,
-      q: `${r.id} ${r.nome} ${r.cc} ${siteName(r.origem)} ${siteName(r.destino)} ${TIPOS[r.tipo]}`,
+      q: `${esc(r.id)} ${r.nome} ${r.cc} ${siteName(r.origem)} ${siteName(r.destino)} ${TIPOS[r.tipo]}`,
     });
     return { data: r.data, hora: r.hora, n: 1, html };
   });
@@ -1872,7 +1872,7 @@ function renderPainel(page) {
       c.rs.forEach((r) => {
         if (r.hora !== h) {
           audit('Horário de retirada ajustado', r.id, r.hora, `${h} (agrupado em ${os})`);
-          r.motivo = `Retirada ajustada de ${r.hora} para ${h} para seguir junto com ${ids.filter((x) => x !== r.id).join(', ')}.`;
+          r.motivo = `Retirada ajustada de ${esc(r.hora)} para ${h} para seguir junto com ${ids.filter((x) => x !== r.id).join(', ')}.`;
           r.hora = h;
         }
         Object.assign(r, { status: 'confirmada', veiculo: v, motorista: d, os });
@@ -1915,16 +1915,16 @@ function renderPainel(page) {
       if (r.retro) { // já aconteceu: entra como realizada para o Facilities informar o valor e contabilizar
         Object.assign(r, { status: 'concluida', veiculo: v, motorista: d, wpp: nowStamp() });
         audit('Viagem retroativa registrada como realizada', r.id, 'Em análise', `${veic(v).nome} · ${mot(d).nome}`);
-        save(); route(); toast(`${r.id} registrada como realizada. Informe o valor da corrida em “Viagens”.`); return;
+        save(); route(); toast(`${esc(r.id)} registrada como realizada. Informe o valor da corrida em “Viagens”.`); return;
       }
       r.status = 'confirmada'; r.veiculo = v; r.motorista = d;
       if (r.tipo === 'moto') {
         r.os = newOsId();
-        audit('OS gerada', r.os, '', `${r.id} · ${mot(d).nome}`);
+        audit('OS gerada', r.os, '', `${esc(r.id)} · ${mot(d).nome}`);
       }
       audit('Confirmada', r.id, 'Em análise', `${veic(v).nome} · ${mot(d).nome}${r.excecao ? ' · exceção autorizada' : ''}`);
       emailConfirmacao({ rs: [r], data: r.data, hora: r.hora, veiculo: v, motorista: d, tipo: r.tipo }, false);
-      save(); route(); toast(`${r.id} aprovada${r.os ? ` — ${r.os}` : ''}. Envie ao motorista em “Viagens”.`);
+      save(); route(); toast(`${esc(r.id)} aprovada${r.os ? ` — ${esc(r.os)}` : ''}. Envie ao motorista em “Viagens”.`);
     };
     $('.no-a', g).onclick = () => recusar([r]);
   });
@@ -1954,18 +1954,18 @@ function mover(id) {
   const r = S.reqs.find((x) => x.id === id);
   const alt = nextCompatibleSlot(r.data, r.hora, r.origem, r.destino, r.pax);
   if (!alt) { toast('Nenhum horário compatível encontrado.'); return; }
-  if (!confirm(`Mover ${r.id} para ${fmtDT(alt.data, alt.hora)}? O colaborador será avisado e precisa dar ciência.`)) return;
+  if (!confirm(`Mover ${esc(r.id)} para ${fmtDT(alt.data, alt.hora)}? O colaborador será avisado e precisa dar ciência.`)) return;
   const antes = fmtDT(r.data, r.hora);
   r.data = alt.data; r.hora = alt.hora; r.status = 'reagendada'; r.motivo = `Reagendada de ${antes} por falta de capacidade — aguardando ciência do colaborador.`;
   audit('Reagendada', r.id, antes, fmtDT(alt.data, alt.hora));
   emailStatus([r], 'reagendada', { antes });
-  save(); route(); toast(`${r.id} reagendada para ${fmtDT(alt.data, alt.hora)} — colaborador avisado por e-mail.`);
+  save(); route(); toast(`${esc(r.id)} reagendada para ${fmtDT(alt.data, alt.hora)} — colaborador avisado por e-mail.`);
 }
 
 function renderTodas(page) {
   const f = renderTodas.f || (renderTodas.f = { st: '', tp: '', q: '' });
   const rows = S.reqs.filter((r) => (!f.st || r.status === f.st) && (!f.tp || r.tipo === f.tp) &&
-    (!f.q || `${r.id} ${r.nome} ${r.cc} ${siteName(r.origem)} ${siteName(r.destino)} ${r.item || ''}`.toLowerCase().includes(f.q.toLowerCase())))
+    (!f.q || `${esc(r.id)} ${r.nome} ${r.cc} ${siteName(r.origem)} ${siteName(r.destino)} ${r.item || ''}`.toLowerCase().includes(f.q.toLowerCase())))
     .sort((a, b) => at(b.data, b.hora) - at(a.data, a.hora));
   shell(page, `
     <div class="page-head"><div><h1>Solicitações</h1><p>${rows.length} registro(s) no filtro atual.</p></div><button class="btn navy" id="csv">Exportar CSV</button></div>
@@ -2040,7 +2040,7 @@ async function renderHistoricoSrv(page, mais) {
   H.linhas = (H.linhas || []).concat(j.linhas);
   const cel = (v) => { const t = String(v ?? ''); return t.length > 140 ? `<span title="${esc(t)}">${esc(t.slice(0, 140))}…</span>` : esc(t); };
   $('#aulista').innerHTML = `<div class="card"><div class="table-wrap"><table class="tbl-ap aud-t"><thead><tr><th>Nº</th><th>Data/hora</th><th>Usuário</th><th>Ação</th><th>Registro</th><th>Campo</th><th>Valor anterior</th><th>Valor novo</th><th>Motivo</th></tr></thead><tbody>
-      ${H.linhas.map((l) => `<tr><td><small>${l.id}</small></td><td title="UTC ${esc(l.utc)}">${esc(l.quando)}<br><small>UTC${esc(l.fuso.slice(0, 3))}:${esc(l.fuso.slice(3))}</small></td>
+      ${H.linhas.map((l) => `<tr><td><small>${esc(l.id)}</small></td><td title="UTC ${esc(l.utc)}">${esc(l.quando)}<br><small>UTC${esc(l.fuso.slice(0, 3))}:${esc(l.fuso.slice(3))}</small></td>
         <td><b>${esc(l.nome || l.usuario)}</b>${l.nome ? `<br><small>${esc(l.usuario)}</small>` : ''}</td><td><b>${esc(l.acao)}</b></td><td>${esc(l.ref)}</td><td>${esc(l.campo)}</td>
         <td class="aud-v">${cel(l.antes)}</td><td class="aud-v">${cel(l.depois)}</td><td class="aud-v">${cel(l.motivo)}</td></tr>`).join('') || '<tr><td colspan="9" class="empty">Nenhum registro neste filtro.</td></tr>'}
     </tbody></table></div>
@@ -2088,7 +2088,7 @@ function wppMsg(v) {
     const rotas = [...new Set(v.rs.map((r) => `${siteName(r.origem)} → ${siteName(r.destino)}`))];
     if (rotas.length === 1) L.push(`Trajeto: ${rotas[0]}`);
     L.push('', `*Itens (${v.rs.length}):*`);
-    v.rs.forEach((r) => L.push(`• ${r.vol}× ${r.item} (${tamCurto(r.tam)}) — retirar com ${r.nome}${rotas.length > 1 ? ` em ${siteName(r.origem)}` : ''}; entregar a ${r.recebedor}${rotas.length > 1 ? ` em ${siteName(r.destino)}` : ''}`));
+    v.rs.forEach((r) => L.push(`• ${esc(r.vol)}× ${r.item} (${tamCurto(r.tam)}) — retirar com ${r.nome}${rotas.length > 1 ? ` em ${siteName(r.origem)}` : ''}; entregar a ${r.recebedor}${rotas.length > 1 ? ` em ${siteName(r.destino)}` : ''}`));
   } else {
     const r = v.rs[0];
     L.push(`Embarque: ${siteName(r.origem)}`, `Destino: ${siteName(r.destino)}`, `Passageiro(s): ${paxTxt(r)}`);
@@ -2112,11 +2112,11 @@ function emailConfirmacao(v, reenvio) {
     const r0 = rs[0], moto = r0.tipo === 'moto';
     const L = [`Olá, ${r0.nome.split(' ')[0]}!`, '', moto ? 'Seu envio por Moto Táxi foi confirmado pelo Facilities.' : 'Sua viagem foi confirmada pelo Facilities.', '', `Data e horário: ${fmtDT(v.data, v.hora)}`];
     rs.forEach((r) => {
-      L.push(moto ? `Retirada em ${siteName(r.origem)} → entrega em ${siteName(r.destino)} (${r.vol}× ${r.item}; recebe: ${r.recebedor})`
-        : `Trecho: ${siteName(r.origem)} → ${siteName(r.destino)} · ${r.pax} passageiro(s)`);
+      L.push(moto ? `Retirada em ${siteName(r.origem)} → entrega em ${siteName(r.destino)} (${esc(r.vol)}× ${r.item}; recebe: ${r.recebedor})`
+        : `Trecho: ${siteName(r.origem)} → ${siteName(r.destino)} · ${esc(r.pax)} passageiro(s)`);
       if (r.bv) L.push(bvTxt(r));
-      if (r.perna) L.push(`${pernaTxt(r)} — vinculada a ${r.par}`);
-      if (r.os) L.push(`OS: ${r.os}`);
+      if (r.perna) L.push(`${pernaTxt(r)} — vinculada a ${esc(r.par)}`);
+      if (r.os) L.push(`OS: ${esc(r.os)}`);
     });
     if (v.tipo === 'grade') { const s = slotOf(v.hora); if (s) L.push(`Rota: ${rotaTxt(s.paradas)}`); }
     L.push(`${moto ? 'Moto' : 'Veículo'}: ${ve.nome} · placa ${ve.placa}`, `${moto ? 'Motociclista' : 'Motorista'}: ${m.nome}`, '',
@@ -2141,7 +2141,7 @@ function emailStatus(rs, kind, info) {
     const recusa = kind === 'recusada';
     if (kind === 'cancelada') { // aviso de cancelamento (com o custo, quando cancelou fora do prazo)
       const L = [`Olá, ${r0.nome.split(' ')[0]}!`, '', `Sua solicitação foi cancelada${info.por ? ` por ${info.por}` : ''}.`, ''];
-      grp.forEach((r) => { L.push(`${r.id} — ${TIPOS[r.tipo]}: ${siteName(r.origem)} → ${siteName(r.destino)}`, `Data e horário: ${fmtDT(r.data, r.hora)}`); });
+      grp.forEach((r) => { L.push(`${esc(r.id)} — ${TIPOS[r.tipo]}: ${siteName(r.origem)} → ${siteName(r.destino)}`, `Data e horário: ${fmtDT(r.data, r.hora)}`); });
       if (info.tarde) L.push('', `Cancelamento fora do prazo (${CANCEL_MIN} minutos ou menos antes da saída): a viagem será custeada no centro de custo ${r0.cc || 'do solicitante'}.`);
       L.push('', 'Se ainda precisar do transporte, faça uma nova solicitação no Mobilab.', '', 'Mobilab · Facilities Natulab');
       const em = { id: novoEmailId(), para: r0.email, nome: r0.nome, refs: grp.map((r) => r.id), quando: nowStamp(), lida: false, kind,
@@ -2153,7 +2153,7 @@ function emailStatus(rs, kind, info) {
     }
     const L = [`Olá, ${r0.nome.split(' ')[0]}!`, '', recusa ? 'Sua solicitação não pôde ser atendida pelo Facilities.' : 'Sua solicitação foi remarcada pelo Facilities.', ''];
     grp.forEach((r) => {
-      L.push(`${r.id} — ${TIPOS[r.tipo]}: ${siteName(r.origem)} → ${siteName(r.destino)}`);
+      L.push(`${esc(r.id)} — ${TIPOS[r.tipo]}: ${siteName(r.origem)} → ${siteName(r.destino)}`);
       L.push(recusa ? `Data e horário pedidos: ${fmtDT(r.data, r.hora)}` : `Novo horário: ${fmtDT(r.data, r.hora)} (antes: ${info.antes})`);
     });
     L.push('', recusa ? `Motivo: ${info.motivo}` : 'Abra o Mobilab para dar ciência do novo horário. Se ele não servir, cancele e faça uma nova solicitação.',
@@ -2226,7 +2226,7 @@ function openWpp(v) {
   $('#cp').onclick = async () => { try { await navigator.clipboard.writeText($('#wmsg').value); toast('Texto copiado.'); } catch (e) { $('#wmsg').select(); toast('Selecione e copie com Ctrl+C.'); } };
   $('#mk').onclick = () => { const n = marcar(); closeModal(); route(); toast(`Viagem marcada como enviada. ${aviso(n)}`); };
   $('#wa').onclick = () => {
-    $('#wa').href = `https://wa.me/55${m.fone}?text=${encodeURIComponent($('#wmsg').value)}`;
+    $('#wa').href = `https://wa.me/55${String(m.fone || '').replace(/\D/g, '')}?text=${encodeURIComponent($('#wmsg').value)}`;
     const n = marcar(); setTimeout(() => { closeModal(); route(); toast(aviso(n)); }, 300);
   };
 }
@@ -2247,7 +2247,7 @@ function gradeMsg(m, data, per, vs) {
     // reaproveita a mensagem de cada viagem, sem o título, a data (já estão no topo) e o rodapé
     const corpo = wppMsg(v).split('\n').slice(3).filter((l) => l !== 'Dúvidas: falar com o Facilities.');
     while (corpo.length && corpo[corpo.length - 1] === '') corpo.pop();
-    L.push('', '━━━━━━━━━━', `*${i + 1}. ${v.hora} — ${TIPOS[v.tipo].replace(' (envio de itens)', '')}*`, ...corpo);
+    L.push('', '━━━━━━━━━━', `*${i + 1}. ${esc(v.hora)} — ${TIPOS[v.tipo].replace(' (envio de itens)', '')}*`, ...corpo);
   });
   L.push('', 'Dúvidas: falar com o Facilities.');
   return L.join('\n');
@@ -2392,7 +2392,7 @@ async function openGradeGrupo() {
     <div class="gg-ctl">
       <div class="gg-f"><label>Dia</label>
         <div class="gg-dia"><button type="button" class="gg-nav" id="gg_ant" aria-label="Dia anterior">${ico('left', 16)}</button>
-          <label class="gg-dt"><span>${esc(diaGrupo(st.data))}</span><input id="gg_data" type="date" value="${st.data}" aria-label="Escolher o dia"></label>
+          <label class="gg-dt"><span>${esc(diaGrupo(st.data))}</span><input id="gg_data" type="date" value="${esc(st.data)}" aria-label="Escolher o dia"></label>
           <button type="button" class="gg-nav" id="gg_prox" aria-label="Próximo dia">${ico('right', 16)}</button></div></div>
       <div class="gg-f"><label>Período</label>
         <div class="gg-per"><div class="seg" id="gg_per">${Object.entries(PER_GRUPO).map(([k, [l, d]]) => `<button type="button" class="seg-b${st.per === k ? ' on' : ''}" data-p="${k}" title="${d}">${l}</button>`).join('')}</div>
@@ -2414,7 +2414,7 @@ async function openGradeGrupo() {
   document.querySelectorAll('#gg_per [data-p]').forEach((b) => { b.onclick = () => { st.per = b.dataset.p; openGradeGrupo(); }; });
   if (!cv) return;
   if ($('#gg_mk')) $('#gg_mk').onchange = (e) => { st.marcar = e.target.checked; };
-  const nomeArq = `grade-grupo-${st.data}-${st.per}.png`;
+  const nomeArq = `grade-grupo-${esc(st.data)}-${st.per}.png`;
   const marcar = () => {
     let n = 0;
     if (novas.length && st.marcar) {
@@ -2463,7 +2463,7 @@ function openGradeMotorista() {
     <p class="sub">Junta numa mensagem só as viagens em aberto do motorista no período escolhido.</p>
     <div class="form-grid">
       <div class="f"><label for="gm_mot">Motorista</label><select id="gm_mot">${ativos.map((x) => `<option value="${esc(x.id)}" ${x.id === st.mot ? 'selected' : ''}>${esc(x.nome)} · ${nDe(x.id)} ${nDe(x.id) === 1 ? 'viagem' : 'viagens'}</option>`).join('')}</select></div>
-      <div class="f"><label for="gm_data">Dia</label><input id="gm_data" type="date" min="${hoje}" value="${st.data}"></div>
+      <div class="f"><label for="gm_data">Dia</label><input id="gm_data" type="date" min="${hoje}" value="${esc(st.data)}"></div>
       <div class="f full"><label>Período</label><div class="seg" id="gm_per">${Object.entries(PERIODOS_GRADE).map(([k, [l, de, ate]]) => `<button type="button" class="seg-b${st.per === k ? ' on' : ''}" data-p="${k}" title="${de}–${ate}">${l}</button>`).join('')}</div>
         <small>Manhã: até 11:59 · Tarde: a partir de 12:00</small></div>
       <div class="f full"><label for="gm_msg">Mensagem <small>(pode ajustar antes de enviar)</small></label>
@@ -2490,7 +2490,7 @@ function openGradeMotorista() {
   const aviso = (n) => `Grade de ${m.nome} enviada (${vs.length} ${vs.length === 1 ? 'viagem' : 'viagens'}).${n ? ` E-mail de confirmação para ${n} colaborador${n > 1 ? 'es' : ''}.` : ''}`;
   $('#cp').onclick = async () => { try { await navigator.clipboard.writeText($('#gm_msg').value); toast('Texto copiado.'); } catch (e) { $('#gm_msg').select(); toast('Selecione e copie com Ctrl+C.'); } };
   $('#mk').onclick = () => { const n = marcar(); closeModal(); route(); toast(aviso(n)); };
-  const nomeArq = () => `grade-${m.nome.split(' ')[0].toLowerCase()}-${st.data}-${st.per}.png`;
+  const nomeArq = () => `grade-${m.nome.split(' ')[0].toLowerCase()}-${esc(st.data)}-${st.per}.png`;
   $('#pngb').onclick = async () => {
     const b = await pngDe(gradeCanvas($('#gm_msg').value));
     const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = nomeArq(); a.click();
@@ -2511,13 +2511,13 @@ function openGradeMotorista() {
     let copiou = false;
     try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngDe(cv) })]); copiou = true; } catch (e) { /* sem permissão: baixa o arquivo */ }
     if (!copiou) { const a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = nomeArq(); a.click(); }
-    window.open(`https://wa.me/55${m.fone}`, '_blank', 'noopener');
+    window.open(`https://wa.me/55${String(m.fone || '').replace(/\D/g, '')}`, '_blank', 'noopener');
     const n = marcar(); closeModal(); route();
     toast(copiou ? 'Imagem copiada: na conversa do motorista, cole com Ctrl+V e envie.' : 'Imagem baixada: anexe na conversa do motorista e envie.');
     setTimeout(() => toast(aviso(n)), 4500);
   };
   $('#wa').onclick = () => {
-    $('#wa').href = `https://wa.me/55${m.fone}?text=${encodeURIComponent($('#gm_msg').value)}`;
+    $('#wa').href = `https://wa.me/55${String(m.fone || '').replace(/\D/g, '')}?text=${encodeURIComponent($('#gm_msg').value)}`;
     const n = marcar(); setTimeout(() => { closeModal(); route(); toast(aviso(n)); }, 300);
   };
 }
@@ -2549,15 +2549,15 @@ function renderViagens(page) {
   const card = (v, i) => {
     const m = mot(v.motorista) || {}, ve = veic(v.veiculo) || {}, [lbl, cls] = VST[v.st];
     const aberta = ['enviar', 'enviada'].includes(v.st), on = abertos.has(v.k);
-    const busca = [v.rs.map((r) => `${r.id} ${r.nome} ${r.os || ''} ${siteName(r.origem)} ${siteName(r.destino)}`).join(' '), m.nome, ve.nome, ve.placa, TIPOS[v.tipo]].join(' ').toLowerCase();
+    const busca = [v.rs.map((r) => `${esc(r.id)} ${r.nome} ${r.os || ''} ${siteName(r.origem)} ${siteName(r.destino)}`).join(' '), m.nome, ve.nome, ve.placa, TIPOS[v.tipo]].join(' ').toLowerCase();
     const mails = [...new Set(v.rs.filter((r) => r.mail).map((r) => r.nome))];
     const rt = ratear(v);
     const semValor = rt.total == null && !rt.ninguem;
     const ajustar = renderViagens.ajuste === v.k || (aberta && rt.informado && rt.base == null);
     const pp = paradas(v);
     const pessoa = (r) => `<li class="${r.faltou ? 'faltou' : ''}"><b>${esc(r.id)}</b><span>${esc(r.nome)}</span>
-        <small>${r.tipo === 'moto' ? `${r.os ? `${esc(r.os)} · ` : ''}${esc(`${r.vol}× ${r.item}`)} → ${esc(r.recebedor)}`
-          : `${esc(siteName(r.origem))} → ${esc(siteName(r.destino))} · ${r.pax} pax${bagTxt(r) !== 'N/A' ? ` · ${esc(bagCurto(r))}` : ''}${r.perna ? ` · ${pernaTxt(r)}` : r.bv ? ' · bate-volta' : ''}`}</small>
+        <small>${r.tipo === 'moto' ? `${r.os ? `${esc(r.os)} · ` : ''}${esc(`${esc(r.vol)}× ${r.item}`)} → ${esc(r.recebedor)}`
+          : `${esc(siteName(r.origem))} → ${esc(siteName(r.destino))} · ${esc(r.pax)} pax${bagTxt(r) !== 'N/A' ? ` · ${esc(bagCurto(r))}` : ''}${r.perna ? ` · ${pernaTxt(r)}` : r.bv ? ' · bate-volta' : ''}`}</small>
         ${r.faltou ? '<em>Não compareceu — fora da divisão</em>' : ''}
         ${r.tipo !== 'moto' && v.st !== 'naorealizada' ? `<button class="vj-lnk falta" data-id="${esc(r.id)}">${r.faltou ? 'Desfazer: compareceu' : 'Não compareceu'}</button>` : ''}</li>`;
     return `<article class="vj ${cls}${on ? ' on' : ''}" data-i="${i}" data-q="${esc(busca)}">
@@ -2750,7 +2750,7 @@ function renderMotoristas(page) {
 
 function openMotorista(id) {
   const m = id ? mot(id) : { nome: '', tipo: 'carro', fone: '', veiculo: '', ativo: true };
-  const opV = (tipo, sel) => `<option value="">— Sem veículo fixo —</option>${VEICULOS.filter((v) => v.tipo === tipo).map((v) => `<option value="${v.id}" ${v.id === sel ? 'selected' : ''}>${esc(veicTxt(v))} · ${esc(v.placa)}</option>`).join('')}`;
+  const opV = (tipo, sel) => `<option value="">— Sem veículo fixo —</option>${VEICULOS.filter((v) => v.tipo === tipo).map((v) => `<option value="${esc(v.id)}" ${v.id === sel ? 'selected' : ''}>${esc(veicTxt(v))} · ${esc(v.placa)}</option>`).join('')}`;
   openModal(`
     <h3>${id ? 'Editar motorista' : 'Novo motorista'}</h3>
     <p class="sub">Dados usados para atribuir viagens. O WhatsApp é opcional — as viagens vão para o grupo.</p>
@@ -2778,7 +2778,7 @@ function openMotorista(id) {
     }
     if (id) {
       const vNome = (x) => (veic(x) ? ` · ${veic(x).nome} ${veic(x).placa}` : '');
-      const antes = `${m.nome} · ${m.tipo} · ${fmtFone(m.fone)}${vNome(m.veiculo)}`;
+      const antes = `${m.nome} · ${esc(m.tipo)} · ${fmtFone(m.fone)}${vNome(m.veiculo)}`;
       Object.assign(m, { nome, tipo, fone, veiculo });
       audit('Motorista alterado', m.id, antes, `${nome} · ${tipo} · ${fmtFone(fone)}${vNome(veiculo)}`);
     } else {
@@ -2810,7 +2810,7 @@ function renderGrade(page) {
         return `<tr style="${g.ativo ? '' : 'opacity:.55'}"><td><b>${esc(g.hora)}</b></td><td>${periodo(g.hora)}</td><td>${esc(siteName(p[0]))}</td><td>${esc(via)}</td><td>${esc(siteName(p[p.length - 1]))}</td><td class="gv">${valorGradeHtml(p)}</td>
           <td>${g.ativo ? '<span class="pill st-confirmada">Ativo</span>' : '<span class="pill st-concluida">Inativo</span>'}</td>
           <td>${futurasAtivas((r) => r.tipo === 'grade' && r.hora === g.hora).length}</td>
-          <td style="white-space:nowrap"><button class="btn sm ed" data-id="${g.id}">Editar</button> <button class="btn sm tg" data-id="${g.id}">${g.ativo ? 'Desativar' : 'Ativar'}</button></td></tr>`;
+          <td style="white-space:nowrap"><button class="btn sm ed" data-id="${esc(g.id)}">Editar</button> <button class="btn sm tg" data-id="${esc(g.id)}">${g.ativo ? 'Desativar' : 'Ativar'}</button></td></tr>`;
       }).join('')}
     </tbody></table></div>
     <p class="section-s" style="margin-top:12px">Dias de operação: segunda a sexta (DEC-01 em validação). Horários com solicitações futuras não podem ser alterados nem desativados — reagende-as antes.</p>
@@ -2823,10 +2823,10 @@ function renderGrade(page) {
       const g = S.grade.find((x) => x.id === b.dataset.id);
       if (g.ativo) {
         const n = futurasAtivas((r) => r.tipo === 'grade' && r.hora === g.hora).length;
-        if (n) { toast(`Há ${n} solicitação(ões) futura(s) às ${g.hora}. Reagende antes de desativar.`); return; }
-      } else if (S.grade.some((x) => x.ativo && x.hora === g.hora)) { toast(`Já existe um horário ativo às ${g.hora}.`); return; }
+        if (n) { toast(`Há ${n} solicitação(ões) futura(s) às ${esc(g.hora)}. Reagende antes de desativar.`); return; }
+      } else if (S.grade.some((x) => x.ativo && x.hora === g.hora)) { toast(`Já existe um horário ativo às ${esc(g.hora)}.`); return; }
       g.ativo = !g.ativo;
-      audit(g.ativo ? 'Horário ativado' : 'Horário desativado', `${g.hora} ${rotaTxt(g.paradas, true)}`, g.ativo ? 'Inativo' : 'Ativo', g.ativo ? 'Ativo' : 'Inativo');
+      audit(g.ativo ? 'Horário ativado' : 'Horário desativado', `${esc(g.hora)} ${rotaTxt(g.paradas, true)}`, g.ativo ? 'Inativo' : 'Ativo', g.ativo ? 'Ativo' : 'Inativo');
       save(); route();
     };
   });
@@ -2861,7 +2861,7 @@ function openGrade(id) {
       const mudou = hora !== g.hora || paradas.join() !== g.paradas.join();
       const n = futurasAtivas((r) => r.tipo === 'grade' && r.hora === g.hora).length;
       if (mudou && n) return bad(`Há ${n} solicitação(ões) futura(s) neste horário. Reagende-as antes de alterar.`);
-      const antes = `${g.hora} ${rotaTxt(g.paradas, true)}`;
+      const antes = `${esc(g.hora)} ${rotaTxt(g.paradas, true)}`;
       Object.assign(g, { hora, paradas });
       audit('Horário alterado', g.id, antes, `${hora} ${rotaTxt(paradas, true)}`);
     } else {
@@ -3320,12 +3320,12 @@ function emailAprovacao(r) { // e-mail que o gestor recebeu (gera se a solicita�
 }
 function pedirAprovacao(r) {
   const L = [`Olá, ${r.gestor.nome.split(' ')[0]}!`, '', r.retro ? `${r.nome} (${r.cc}) registrou uma viagem já realizada (retroativa — ${r.retro.motivo}) que precisa da sua aprovação:` : `${r.nome} (${r.cc}) solicitou um transporte que precisa da sua aprovação:`, '',
-    `${r.id} — ${TIPOS[r.tipo]}${r.excecao ? ' (fora do prazo mínimo)' : ''}${r.retro ? ' (retroativa)' : ''}`, `Data e horário: ${fmtDT(r.data, r.hora)}`,
-    `Trecho: ${siteName(r.origem)} → ${siteName(r.destino)} · ${r.pax} passageiro(s)`, `Justificativa: ${r.just}`, '',
+    `${esc(r.id)} — ${TIPOS[r.tipo]}${r.excecao ? ' (fora do prazo mínimo)' : ''}${r.retro ? ' (retroativa)' : ''}`, `Data e horário: ${fmtDT(r.data, r.hora)}`,
+    `Trecho: ${siteName(r.origem)} → ${siteName(r.destino)} · ${esc(r.pax)} passageiro(s)`, `Justificativa: ${r.just}`, '',
     'Clique em "Analisar solicitação" para aprovar ou reprovar.', 'Este é um e-mail automático — não responda.', '', 'Mobilab · Facilities Natulab'];
   tokenAprov(r);
   caixa().push({ id: novoEmailId(), para: r.gestor.email, nome: r.gestor.nome, refs: [r.id], quando: nowStamp(), lida: false, kind: 'aprovacao',
-    assunto: `Aprovação pendente: ${r.id} de ${r.nome}`, corpo: L.join('\n') });
+    assunto: `Aprovação pendente: ${esc(r.id)} de ${r.nome}`, corpo: L.join('\n') });
   audit('Enviada ao gestor para aprovação', r.id, '', `${r.gestor.nome} <${r.gestor.email}>`);
 }
 function decisaoGestor(r, ok, motivo) {
@@ -3360,7 +3360,7 @@ function renderVisao(page) {
     canc: { tit: 'Canceladas e recusadas', sub: 'desta semana em diante', ic: 'x', cls: 'v-canc', ls: S.reqs.filter((r) => ['cancelada', 'recusada', 'naorealizada'].includes(r.status) && r.data >= ini).sort((a, b) => byDH(b, a)), o: { dia: true, canc: true }, vazio: 'Nenhum cancelamento.' },
   };
   const diaTxt = (ds) => (ds === hoje ? 'Hoje' : ds === amanha ? 'Amanhã' : `${DIAS[at(ds, '12:00').getDay()].slice(0, 3)} ${fmtDate(ds).slice(0, 5)}`);
-  const destTxt = (r) => (r.tipo === 'moto' ? `${siteName(r.origem)} → ${siteName(r.destino)} · ${r.vol}× ${r.item}` : `${siteName(r.origem)} → ${siteName(r.destino)}`);
+  const destTxt = (r) => (r.tipo === 'moto' ? `${siteName(r.origem)} → ${siteName(r.destino)} · ${esc(r.vol)}× ${r.item}` : `${siteName(r.origem)} → ${siteName(r.destino)}`);
   // Quem aprova é o gestor; o Facilities só acompanha e pode notificar para agilizar.
   const simBtns = (r) => `<button class="btn sm g-not" data-id="${esc(r.id)}" title="Reenvia o pedido de aprovação ao gestor">${ico('bell', 14)} Notificar gestor</button>`;
   // Texto de situação complementar (gestor, retorno de aprovação, motivo, veículo)
@@ -3379,8 +3379,8 @@ function renderVisao(page) {
     const x = extraTxt(r, o);
     return `<div class="vi" data-id="${esc(r.id)}" tabindex="0" role="button">
       <span class="vi-t">${o.dia ? `<small>${esc(diaTxt(r.data))}</small>` : ''}${esc(r.hora)}</span>
-      <span class="vi-b"><span class="vi-l"><b>${esc(r.nome)}</b><span class="tp tp-${r.tipo}">${TIPO_CURTO[r.tipo]}</span>${r.perna ? `<span class="tp">${pernaTxt(r)}</span>` : r.bv ? '<span class="tp">Bate-volta</span>' : ''}</span>
-        <small>${esc(r.id)} · ${esc(destTxt(r))}${r.tipo !== 'moto' && r.pax ? ` · ${r.pax} pax` : ''}</small>
+      <span class="vi-b"><span class="vi-l"><b>${esc(r.nome)}</b><span class="tp tp-${esc(r.tipo)}">${esc(TIPO_CURTO[r.tipo] || '')}</span>${r.perna ? `<span class="tp">${pernaTxt(r)}</span>` : r.bv ? '<span class="tp">Bate-volta</span>' : ''}</span>
+        <small>${esc(r.id)} · ${esc(destTxt(r))}${r.tipo !== 'moto' && r.pax ? ` · ${esc(r.pax)} pax` : ''}</small>
         ${x.h ? `<small class="vi-x ${x.c}">${x.h}${o.ret && r.aprov && r.aprov.ok && r.status === 'analise' ? ' · <a href="#painel">confirmar viagem →</a>' : ''}</small>` : ''}
         ${r.status === 'gestor' ? `<span class="vi-acts">${simBtns(r)}</span>` : ''}</span>
       <span class="vi-s">${o.agora ? '<span class="pill st-andamento">Em andamento</span>' : pill(r.status)}</span></div>`;
@@ -3404,15 +3404,15 @@ function renderVisao(page) {
   const expandida = (k) => {
     const c = CATS[k];
     const q = (UI.vq || '').toLowerCase();
-    const linhas = c.ls.filter((r) => !q || `${r.id} ${r.nome} ${r.cc} ${siteName(r.origem)} ${siteName(r.destino)} ${r.item || ''} ${(r.gestor || {}).nome || ''} ${STATUS[r.status]}`.toLowerCase().includes(q));
+    const linhas = c.ls.filter((r) => !q || `${esc(r.id)} ${r.nome} ${r.cc} ${siteName(r.origem)} ${siteName(r.destino)} ${r.item || ''} ${(r.gestor || {}).nome || ''} ${STATUS[r.status]}`.toLowerCase().includes(q));
     const row = (r) => {
       const x = extraTxt(r, c.o);
       return `<tr class="vx-r" data-id="${esc(r.id)}" tabindex="0">
         <td><b>${esc(diaTxt(r.data))}</b><small>${fmtDate(r.data)}</small></td><td><b>${esc(r.hora)}</b></td>
         <td><b class="sid">${esc(r.id)}</b>${r.par ? `<small>${pernaTxt(r)} · ${esc(r.par)}</small>` : r.bv ? '<small>Bate-volta</small>' : ''}</td>
         <td>${esc(r.nome)}<small>${esc(r.cc)}</small></td>
-        <td><span class="tp tp-${r.tipo}">${TIPO_CURTO[r.tipo]}</span>${r.excecao ? '<small>fora do prazo</small>' : ''}</td>
-        <td>${esc(siteName(r.origem))} → ${esc(siteName(r.destino))}<small>${esc(r.tipo === 'moto' ? `${r.vol}× ${r.item} · recebe: ${r.recebedor}` : `${r.pax} pax${bagTxt(r) !== 'N/A' ? ` · ${bagCurto(r)}` : ''}`)}</small></td>
+        <td><span class="tp tp-${esc(r.tipo)}">${esc(TIPO_CURTO[r.tipo] || '')}</span>${r.excecao ? '<small>fora do prazo</small>' : ''}</td>
+        <td>${esc(siteName(r.origem))} → ${esc(siteName(r.destino))}<small>${esc(r.tipo === 'moto' ? `${esc(r.vol)}× ${r.item} · recebe: ${r.recebedor}` : `${esc(r.pax)} pax${bagTxt(r) !== 'N/A' ? ` · ${bagCurto(r)}` : ''}`)}</small></td>
         <td>${r.gestor ? `${esc(r.gestor.nome)}<small>${r.aprov ? (r.aprov.ok ? '✓ aprovou' : '✕ reprovou') + ` · ${esc(r.aprov.quando.slice(0, 17))}` : 'aguardando'}</small>` : '<small>—</small>'}</td>
         <td>${k === 'agora' ? '<span class="pill st-andamento">Em andamento</span>' : pill(r.status)}</td>
         <td class="vx-obs ${x.c}">${x.h || '<small>—</small>'}</td>
@@ -3860,13 +3860,13 @@ function renderAprovacoes(page) {
       ${area.map((r) => `<tr><td><b>${esc(r.id)}</b></td><td>${esc(r.nome)}</td><td>${esc(fmtDT(r.data, r.hora))}</td><td>${esc(siteName(r.origem))} → ${esc(siteName(r.destino))}</td>
         <td>${esc(r.cc)}${r.ccFac ? '<br><small>alterado pelo Facilities</small>' : ''}</td><td>${cobrada(r) ? 'Cancelada (cobrada)' : esc(STATUS[r.status] || r.status)}</td></tr>`).join('')}
     </tbody></table></div>` : '<div class="card empty">Nenhuma viagem cobrada na sua área.</div>'}`);
-  document.querySelectorAll('.ap-ok').forEach((b) => { b.onclick = () => { const r = S.reqs.find((x) => x.id === b.dataset.id); decisaoGestor(r, true); route(); toast(`${r.id} aprovada — seguiu para o Facilities.`); }; });
+  document.querySelectorAll('.ap-ok').forEach((b) => { b.onclick = () => { const r = S.reqs.find((x) => x.id === b.dataset.id); decisaoGestor(r, true); route(); toast(`${esc(r.id)} aprovada — seguiu para o Facilities.`); }; });
   document.querySelectorAll('.ap-no').forEach((b) => {
     b.onclick = () => {
       const r = S.reqs.find((x) => x.id === b.dataset.id);
       const mo = prompt('Motivo da reprovação (opcional):');
       if (mo === null) return;
-      decisaoGestor(r, false, mo.trim()); route(); toast(`${r.id} reprovada — ${r.nome} foi avisado(a) por e-mail.`);
+      decisaoGestor(r, false, mo.trim()); route(); toast(`${esc(r.id)} reprovada — ${r.nome} foi avisado(a) por e-mail.`);
     };
   });
 }

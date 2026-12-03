@@ -488,20 +488,120 @@ EDITA_SO_CC = ('confirmada', 'andamento', 'concluida', 'naorealizada')  # depois
 RETRO_MOTIVOS = ('Fora do expediente', 'Emergência')
 RETRO_DIAS = 45
 JUST_MAX = 400  # caracteres da justificativa
+# ---- Permissões por perfil no servidor (as telas só escondem botões; quem decide o que grava é aqui) ----
+STAFF = ('facilities', 'ti', 'ti_jr')
+TIPOS_REQ = ('grade', 'cidade', 'inter', 'moto')
+STATUS_REQ = ('gestor', 'analise', 'confirmada', 'recusada', 'reagendada', 'andamento', 'concluida', 'cancelada', 'naorealizada')
+PARTES_COLAB = ('reqs', 'emails', 'log', 'seq')  # o que o colaborador/gestor pode gravar; o resto (grade, motoristas, tarifas...) é do Facilities
+CADASTROS = {'grade': 'a grade de horários', 'motoristas': 'os motoristas', 'tarifas': 'as tarifas'}
+CANCELAVEIS = ('gestor', 'analise', 'confirmada', 'reagendada')
+SERVIDOR_REQ = {'assinaturas', 'cobrar', 'cancelada_em', 'tok'}  # campos que só o servidor define
+NOVO_LIMPA = ('veiculo', 'motorista', 'os', 'aprov', 'wpp', 'mail', 'ccFac', 'faltou', 'cancelada_em')
+EMAIL_COLAB = ('aprovacao', 'cancelada', 'recusada')  # e-mails que colaborador/gestor geram (cancelar, reprovar, pedir aprovação)
+LOG_MAX_NOVOS = 50
+_RE_DATA = re.compile(r'\d{4}-\d{2}-\d{2}')
+_RE_HORA = re.compile(r'([01]\d|2[0-3]):[0-5]\d')
+_RE_ID = re.compile(r'SOL-\d{1,9}')
+
+
+def _formato_req(r):
+    """Formato dos campos que as telas mostram: evita dado quebrado e HTML/script gravado no lugar de número ou hora."""
+    if not isinstance(r, dict) or not _RE_ID.fullmatch(str(r.get('id', ''))):
+        raise Recusa('Solicitação com identificador inválido.')
+    if r.get('tipo') not in TIPOS_REQ:
+        raise Recusa('Tipo de solicitação inválido.')
+    if r.get('status') not in STATUS_REQ:
+        raise Recusa('Situação da solicitação inválida.')
+    if not _RE_DATA.fullmatch(str(r.get('data', ''))) or not _RE_HORA.fullmatch(str(r.get('hora', ''))):
+        raise Recusa('Data ou horário da solicitação inválidos.')
+    pax = r.get('pax', 0)
+    if isinstance(pax, bool) or not isinstance(pax, int) or not 0 <= pax <= 20:
+        raise Recusa('Número de passageiros inválido.')
+    for c in ('vol',):
+        if c in r and r[c] not in (None, '') and (isinstance(r[c], bool) or not isinstance(r[c], int) or not 0 <= r[c] <= 99):
+            raise Recusa('Quantidade de volumes inválida.')
+    for c in ('par',):
+        if r.get(c) and not _RE_ID.fullmatch(str(r[c])):
+            raise Recusa('Solicitação vinculada inválida.')
+
+
+def _permissoes(u, antigo, novo, staff):
+    """Partes do estado que cada perfil pode gravar (21 CFR Part 11 §11.10(d)/(g): só quem tem autoridade altera o registro)."""
+    if not isinstance(novo, dict) or not isinstance(novo.get('reqs', []), list) or not all(isinstance(r, dict) for r in novo.get('reqs', [])):
+        raise Recusa('Dados em formato inválido.')
+    antigo = antigo or {}
+    if staff:
+        return
+    for k in sorted((set(antigo) | set(novo)) - set(PARTES_COLAB)):
+        if antigo.get(k) != novo.get(k):
+            raise Recusa(f"Só o Facilities pode alterar {CADASTROS.get(k, 'estes dados')}.")
+    # contadores: o colaborador só avança o número das solicitações
+    sa, sn = antigo.get('seq') or {}, novo.get('seq') or {}
+    for k in set(sa) | set(sn):
+        if sn.get(k) == sa.get(k):
+            continue
+        if k != 'req' or not isinstance(sn.get(k), int) or sn[k] < (sa.get(k) or 0):
+            raise Recusa('Contadores do sistema não podem ser alterados.')
+    # histórico das telas: só acrescenta (entradas novas entram no início)
+    la, ln = antigo.get('log') or [], novo.get('log') or []
+    if not isinstance(ln, list) or len(ln) < len(la) or (la and ln[len(ln) - len(la):] != la) or len(ln) - len(la) > LOG_MAX_NOVOS:
+        raise Recusa('O histórico não pode ser alterado.')
+    # solicitações: ninguém além do Facilities exclui
+    ids_novos = {r.get('id') for r in novo.get('reqs', [])}
+    if any(r.get('id') not in ids_novos for r in antigo.get('reqs', [])):
+        raise Recusa('Só o Facilities pode excluir solicitações.')
+    # e-mails: os já gravados não mudam (só "lida"); os novos só nas situações do colaborador/gestor
+    ea = {m.get('id'): m for m in antigo.get('emails', []) if isinstance(m, dict)}
+    en = novo.get('emails', [])
+    if not isinstance(en, list) or not all(isinstance(m, dict) for m in en):
+        raise Recusa('Dados em formato inválido.')
+    if set(ea) - {m.get('id') for m in en}:
+        raise Recusa('Mensagens enviadas não podem ser apagadas.')
+    reqs_n = {r.get('id'): r for r in novo.get('reqs', [])}
+    reqs_a = {r.get('id'): r for r in antigo.get('reqs', [])}
+    for m in en:
+        v = ea.get(m.get('id'))
+        if v is not None:
+            if {k: x for k, x in m.items() if k != 'lida'} != {k: x for k, x in v.items() if k != 'lida'}:
+                raise Recusa('Mensagens enviadas não podem ser alteradas.')
+            continue
+        kind = m.get('kind')
+        if kind not in EMAIL_COLAB:
+            raise Recusa('Você não pode enviar este tipo de mensagem.')
+        if kind == 'aprovacao':
+            continue  # o servidor troca destinatário e texto pelos do pedido (ver _novos_emails)
+        refs = m.get('refs') or []
+        if not refs:
+            raise Recusa('Mensagem sem solicitação de referência.')
+        for ref in refs:
+            rn, ra = reqs_n.get(ref), reqs_a.get(ref)
+            if not rn or not ra or rn.get('status') != kind or ra.get('status') == kind or str(m.get('para', '')).lower() != str(rn.get('email', '')).lower():
+                raise Recusa('Mensagem não corresponde à ação feita na solicitação.')
 
 
 def _validar(u, antigo, novo, s):
     """Regras que as telas não podem burlar."""
+    staff = u['perfil'] in STAFF
+    _permissoes(u, antigo, novo, staff)
     velhos = {r['id']: r for r in (antigo or {}).get('reqs', [])}
-    staff = u['perfil'] in ('facilities', 'ti', 'ti_jr')
     for r in novo.get('reqs', []):
         r.pop('tok', None)  # token de aprovação nunca fica no estado compartilhado
+        o0 = velhos.get(r.get('id'))
+        if o0 is None or any(r.get(k) != o0.get(k) for k in set(r) | set(o0) if k not in SERVIDOR_REQ):
+            _formato_req(r)  # pedido novo ou alterado: formato conferido
         o = velhos.get(r.get('id'))
         r['assinaturas'] = list((o or {}).get('assinaturas') or [])  # só o servidor grava assinaturas
         _cobranca_cancelamento(r, o)
         if o is None:  # pedido novo
             if len(str(r.get('just') or '')) > JUST_MAX:
                 raise Recusa(f'A justificativa pode ter no máximo {JUST_MAX} caracteres.')
+            # todo pedido nasce em análise (ou com o gestor, se intermunicipal): veículo, motorista, OS e aprovação vêm depois
+            r['status'] = 'analise'
+            for c in NOVO_LIMPA:
+                r.pop(c, None)
+            r.pop('gestor', None)
+            if r.get('par') and r['par'] in velhos:
+                raise Recusa('O retorno precisa ser um pedido novo.')
             chefe = u.get('gestor') or {}
             dono = str(r.get('email', '')).lower()
             if dono == u['email']:
@@ -565,6 +665,15 @@ def _validar(u, antigo, novo, s):
                 raise Recusa('Só o gestor imediato pode aprovar ou reprovar esta solicitação.')
         if r.get('aprov') != o.get('aprov') and u['email'] != ge:
             raise Recusa('Só o gestor imediato pode aprovar ou reprovar esta solicitação.')
+        if not staff:
+            mudou = {k for k in set(r) | set(o) if k not in SERVIDOR_REQ and r.get(k) != o.get(k)}
+            if mudou:
+                dono = u['email'] in (str(o.get('email', '')).lower(), str((o.get('por') or {}).get('email', '')).lower())
+                cancelar = dono and r.get('status') == 'cancelada' and o.get('status') in CANCELAVEIS and mudou <= {'status', 'motivo', 'mail'}
+                decidir = (u['email'] == ge and o.get('status') == 'gestor' and r.get('status') in ('analise', 'recusada')
+                           and mudou <= {'status', 'motivo', 'aprov', 'mail'})
+                if not (cancelar or decidir):
+                    raise Recusa('Você não tem permissão para fazer esta alteração na solicitação. Só o Facilities altera pedidos depois de enviados.')
 
 
 @rota.put('/api/estado')
