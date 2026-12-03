@@ -1146,7 +1146,7 @@ function openSlot(data, hora, preset) {
       ${p.acomp && p.acomp.length ? `<div class="f full"><label>Quem vai junto <small>(cada um no centro de custo do seu departamento)</small></label>
         <div class="acomp-l">${p.acomp.map((x) => `<span>${esc(x.nome)}<small>${esc(x.visitante ? 'visitante · seu centro de custo' : ccPartes(x.cc).dep || '—')}</small></span>`).join('')}</div>
         <input id="nm" type="hidden" value="${esc(p.acomp.map((x) => x.nome).join(', '))}"></div>`
-      : `<div class="f full"><label for="nm">Nomes dos acompanhantes <small>(N/A se for só você)</small></label><input id="nm" value="${esc(p.nomes || 'N/A')}" placeholder="Ex.: Maria Santos, José Lima" required></div>`}
+      : `<div class="f full" id="nmw" ${(Number(p.pax) || 1) > 1 ? '' : 'hidden'}><label for="nm">Nomes dos acompanhantes</label><input id="nm" value="${esc(/^n\/?a$/i.test(p.nomes || '') ? '' : p.nomes || '')}" placeholder="Ex.: Maria Santos, José Lima" required></div>`}
       ${p.carga ? `<div class="f full"><label>Carga no porta-malas</label><input readonly value="${esc(p.carga)}"></div>` : ''}
       <div class="f full"><label for="js">Justificativa</label><textarea id="js" placeholder="Motivo do deslocamento">${esc(p.just || '')}</textarea></div>
       ${retornoHtml('grade')}
@@ -1205,6 +1205,8 @@ function openSlot(data, hora, preset) {
   document.querySelectorAll('input[name="rm"]').forEach((e) => { e.onchange = syncRet; });
   ['#tr', '#px', '#rvo', '#rpe', '#rtht', '#rth'].forEach((s) => { $(s).onchange = syncRet; });
   $('#rvot').oninput = syncRet;
+  const syncNomes = () => { if ($('#nmw')) $('#nmw').hidden = pax0() <= 1; };
+  $('#px').addEventListener('input', syncNomes); $('#px').addEventListener('change', syncNomes);
   $('#ok').onclick = () => {
     const [origem, destino] = $('#tr').value.split('|');
     const pax = parseInt($('#px').value, 10);
@@ -1220,6 +1222,7 @@ function openSlot(data, hora, preset) {
     if (pax < 1 + nAc) { msg.innerHTML = `<div class="msg-box bad">São ${1 + nAc} pessoas na reserva (você + ${nAc}). Informe pelo menos ${1 + nAc} passageiros.</div>`; return; }
     if (p.acomp) form.acomp = p.acomp;
     if (p.carga) form.carga = p.carga;
+    if (pax === 1 && !nAc) form.nomes = 'N/A'; // só o passageiro: sem acompanhantes
     const semNomes = !form.nomes || /^n\/?a$/i.test(form.nomes);
     if (!form.nomes) { msg.innerHTML = '<div class="msg-box bad">Informe os nomes dos acompanhantes (ou N/A se for só você).</div>'; return; }
     if (pax > 1 && semNomes) { msg.innerHTML = `<div class="msg-box bad">São ${pax} passageiros: informe os nomes dos acompanhantes.</div>`; return; }
@@ -1290,21 +1293,22 @@ function openAvulsa() {
   const minDate = ymd(new Date());
   openModal(`
     <h3>Solicitação avulsa</h3>
-    <p class="sub">Táxi na cidade, intermunicipal ou moto táxi.</p>
+    <p class="sub">Táxi na cidade, intermunicipal ou moto táxi. Para registrar uma viagem que já aconteceu (fora do expediente ou emergência), informe a data e o horário em que ela foi feita.</p>
     <form class="form-grid">
-      <div class="f full"><label class="check"><input type="checkbox" id="rtr"> <span><b>Viagem já realizada (retroativa)</b> — fora do expediente ou emergência. Vai para o Facilities contabilizar (a intermunicipal passa antes pela aprovação do gestor).</span></label></div>
-      <div class="f full" id="rtrm" hidden><label for="rtmo">Motivo da viagem retroativa</label><select id="rtmo"><option value="">Escolha…</option>${RETRO_MOTIVOS.map((m) => `<option>${esc(m)}</option>`).join('')}</select></div>
       ${campoSolicitante()}
       <div class="f full"><label for="tp">Tipo</label><select id="tp">
+        <option value="" selected>Escolha o tipo…</option>
         <option value="cidade">Táxi na cidade (antecedência mín. 1 h)</option>
         <option value="inter">Táxi intermunicipal (antecedência mín. 48 h)</option>
         <option value="moto">Moto Táxi (antecedência a definir — DEC-14)</option></select></div>
-      <div class="f"><label for="dt">Data</label><input id="dt" type="date" min="${minDate}" value="${minDate}"></div>
-      <div class="f"><label for="hr" id="hrl">Horário de embarque</label><input id="hr" type="time" value="${pad((new Date().getHours() + 2) % 24)}:00"></div>
-      <div class="f c-carro"><label for="og">Origem</label><select id="og">${siteOptions('MED')}</select><input id="ogt" placeholder="Endereço / local de embarque" hidden style="margin-top:6px"></div>
-      <div class="f c-carro"><label for="ds">Destino</label><select id="ds">${siteOptions('OUTRO')}</select><input id="dst" placeholder="Endereço / local de destino" style="margin-top:6px"></div>
-      <div class="f c-carro"><label for="px">Passageiros</label><input id="px" type="number" min="1" max="${SLOT_CAP}" value="1"></div>
-      ${bagCampo('N/A').replace('class="f"', 'class="f c-carro"')}
+      <div class="f c-tipo" hidden><label for="dt">Data</label><input id="dt" type="date" min="${ymd(addDays(new Date(), -RETRO_DIAS))}" value="${minDate}"></div>
+      <div class="f c-tipo" hidden><label for="hr" id="hrl">Horário de embarque</label><input id="hr" type="time" value="${pad((new Date().getHours() + 2) % 24)}:00"></div>
+      <div class="f full" id="rtrm" hidden><div class="msg-box warn" style="margin:0 0 8px"><b>Viagem já realizada (retroativa)</b> — data e horário no passado. Cada trecho é um registro; vai para o Facilities contabilizar<span id="rtgest"> (a intermunicipal passa antes pela aprovação do gestor)</span>.</div>
+        <label for="rtmo">Motivo da viagem retroativa</label><select id="rtmo"><option value="">Escolha…</option>${RETRO_MOTIVOS.map((m) => `<option>${esc(m)}</option>`).join('')}</select></div>
+      <div class="f c-carro" hidden><label for="og">Origem</label><select id="og">${siteOptions('MED')}</select><input id="ogt" placeholder="Endereço / local de embarque" hidden style="margin-top:6px"></div>
+      <div class="f c-carro" hidden><label for="ds">Destino</label><select id="ds">${siteOptions('OUTRO')}</select><input id="dst" placeholder="Endereço / local de destino" style="margin-top:6px"></div>
+      <div class="f c-carro" hidden><label for="px">Passageiros</label><input id="px" type="number" min="1" max="${SLOT_CAP}" value="1"></div>
+      ${bagCampo('N/A').replace('class="f"', 'class="f c-carro" hidden')}
       ${retornoHtml('avulsa')}
       <div class="f c-moto" hidden><label for="mo">Retirar em</label><select id="mo">${locOptions('MED')}</select><input id="mot" placeholder="Endereço / local de retirada" hidden style="margin-top:6px"></div>
       <div class="f c-moto" hidden><label for="md">Entregar em</label><select id="md">${locOptions('CD')}</select><input id="mdt" placeholder="Endereço / local de entrega" hidden style="margin-top:6px"></div>
@@ -1312,32 +1316,32 @@ function openAvulsa() {
       <div class="f c-moto" hidden><label for="mv">Quantidade de volumes</label><input id="mv" type="number" min="1" max="20" value="1"></div>
       <div class="f c-moto" hidden><label for="mt2">Tamanho</label><select id="mt2">${Object.entries(ITEM_TAM).map(([k, t]) => `<option value="${k}">${t.l}</option>`).join('')}</select></div>
       <div class="f full c-moto" hidden><label for="mr">Quem recebe no destino?</label><input id="mr" placeholder="Nome ou setor de quem recebe"></div>
-      <div class="f full"><label for="js">Justificativa</label><textarea id="js"></textarea></div>
+      <div class="f full c-tipo" hidden><label for="js">Justificativa</label><textarea id="js"></textarea></div>
       <div class="f full" id="gnote" hidden><div class="msg-box warn" style="margin:0">Este pedido precisa da <b>aprovação de <span id="gnome">${esc(chefeDe().nome || 'sua liderança')}</span></b> (líder, coordenador, gerente ou diretor acima de quem vai viajar) antes de ir para o Facilities.</div></div>
       <div class="f full" id="exc" hidden><label class="check"><input type="checkbox" id="exck"> <span>Solicitar como <b>exceção</b> ao prazo (requer autorização do Facilities — DEC-12)</span></label></div>
     </form>
     <div id="avmsg"></div>
     <div class="modal-acts"><button class="btn" id="cx">Cancelar</button><button class="btn green" id="ok">Enviar solicitação</button></div>`);
+  // retroativa = data e horário já passados (não precisa marcar nada)
+  const ehRetro = () => { const d = $('#dt').value, h = $('#hr').value; return !!(d && h && at(d, h) < new Date()); };
   const syncTipo = () => {
-    const moto = $('#tp').value === 'moto';
+    const tp = $('#tp').value, moto = tp === 'moto';
+    document.querySelectorAll('.c-tipo').forEach((e) => { e.hidden = !tp; });
     document.querySelectorAll('.c-moto').forEach((e) => { e.hidden = !moto; });
-    document.querySelectorAll('.c-carro').forEach((e) => { e.hidden = moto; });
+    document.querySelectorAll('.c-carro').forEach((e) => { e.hidden = !tp || moto; });
     $('#hrl').textContent = moto ? 'Horário de retirada' : 'Horário de embarque';
-    const retro = $('#rtr').checked;
-    $('#gnote').hidden = $('#tp').value !== 'inter';
+    const retro = !!tp && ehRetro();
+    $('#gnote').hidden = tp !== 'inter';
     $('#rtrm').hidden = !retro;
+    $('#rtgest').hidden = tp !== 'inter';
     document.querySelectorAll('.ret-box').forEach((e) => { if (retro) e.hidden = true; }); // retroativa: cada trecho é um registro
-    $('#tp').querySelector('option[value="moto"]').disabled = retro;
-    if (retro && $('#tp').value === 'moto') $('#tp').value = 'cidade';
-    $('#dt').min = retro ? ymd(addDays(new Date(), -RETRO_DIAS)) : minDate;
-    $('#dt').max = retro ? ymd(new Date()) : '';
     $('#exc').hidden = true;
     syncARet();
   };
   $('#rvo').innerHTML = siteOptions('MED');
   let rvoTocado = false;
   function syncARet() {
-    const m = modoRet(), moto = $('#tp').value === 'moto' || ($('#rtr') && $('#rtr').checked);
+    const m = modoRet(), moto = $('#tp').value !== 'cidade' && $('#tp').value !== 'inter' || ehRetro();
     showRet(m, moto);
     if (moto || m === 'nao') return;
     if (!rvoTocado) $('#rvo').value = $('#og').value; // padrão: voltar para onde embarcou
@@ -1350,13 +1354,13 @@ function openAvulsa() {
   }
   document.querySelectorAll('input[name="rm"]').forEach((e) => { e.onchange = syncARet; });
   $('#rvo').onchange = () => { rvoTocado = true; syncARet(); };
-  ['#rpe', '#hr', '#dt'].forEach((s) => { $(s).onchange = syncARet; });
+  $('#rpe').onchange = syncARet;
+  ['#hr', '#dt'].forEach((s) => { $(s).onchange = $(s).oninput = () => { syncTipo(); $('#avmsg').innerHTML = ''; }; });
   ['#dst', '#rvot'].forEach((s) => { $(s).oninput = syncARet; });
   const PARES = [['#mo', '#mot'], ['#md', '#mdt'], ['#og', '#ogt'], ['#ds', '#dst']];
   const syncOutro = () => PARES.forEach(([s, t]) => { $(t).hidden = $(s).value !== 'OUTRO'; });
   const valLoc = (s, t) => ($(s).value === 'OUTRO' ? $(t).value.trim() : $(s).value);
   $('#tp').onchange = () => { syncTipo(); $('#exc').hidden = true; $('#avmsg').innerHTML = ''; };
-  $('#rtr').onchange = () => { if ($('#rtr').checked) { $('#dt').value = ymd(new Date()); $('#hr').value = ''; document.querySelector('input[name="rm"][value="nao"]')?.click(); } syncTipo(); $('#avmsg').innerHTML = ''; };
   PARES.forEach(([s]) => { $(s).onchange = () => { syncOutro(); syncARet(); }; });
   $('#cx').onclick = closeModal;
   const quem = ligarSolicitante((p) => { $('#gnome').textContent = (p.aprovador && p.aprovador.nome) || 'a liderança'; });
@@ -1364,6 +1368,7 @@ function openAvulsa() {
   $('#ok').onclick = () => {
     const tipo = $('#tp').value, data = $('#dt').value, hora = $('#hr').value;
     const just = $('#js').value.trim();
+    if (!tipo) { $('#avmsg').innerHTML = '<div class="msg-box bad">Escolha o tipo da solicitação.</div>'; return; }
     const pes = quem();
     if (!pes) { $('#avmsg').innerHTML = '<div class="msg-box bad">Escolha o solicitante na lista (digite o nome e clique na pessoa).</div>'; return; }
     const msg = $('#avmsg');
@@ -1389,8 +1394,9 @@ function openAvulsa() {
       const bag = $('#bg').value.trim() || 'N/A'; // apagou: fica N/A
       campos = { origem, destino, pax, bag };
     }
-    const retro = $('#rtr').checked, retroMot = $('#rtmo').value;
-    if (retro && !retroMot) return bad('Escolha o motivo da viagem retroativa.');
+    const retro = ehRetro(), retroMot = $('#rtmo').value;
+    if (retro && tipo === 'moto') return bad('Moto táxi não pode ser registrado com data passada. Informe uma data e horário futuros.');
+    if (retro && !retroMot) return bad('Data e horário no passado: viagem retroativa. Escolha o motivo (fora do expediente ou emergência).');
     let ret = null;
     const modo = tipo === 'moto' || retro ? 'nao' : modoRet();
     if (modo !== 'nao') {
@@ -1407,9 +1413,8 @@ function openAvulsa() {
     }
     const diffMin = (at(data, hora) - new Date()) / 60000;
     if (retro) {
-      if (diffMin >= 0) return bad('Viagem retroativa: informe a data e o horário em que a viagem já aconteceu.');
       if (data < ymd(addDays(new Date(), -RETRO_DIAS))) return bad(`Viagem retroativa: só até ${RETRO_DIAS} dias atrás.`);
-    } else if (diffMin < 0) { msg.innerHTML = '<div class="msg-box bad">Data/horário no passado.</div>'; return; }
+    }
     const need = retro ? null : ANTEC_MIN[tipo];
     let excecao = false;
     if (need != null && diffMin < need) {
@@ -1523,11 +1528,12 @@ async function openEditarFac(id) {
       <div class="f"><label for="ef_pax">Passageiros</label><input id="ef_pax" type="number" min="1" max="20" value="${esc(r.pax || 1)}"></div>
       ${ac.length ? `<div class="f full"><label>Quem vai junto <small>(desmarque quem não vai mais)</small></label>
         <div>${ac.map((x, i) => `<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" data-ac="${i}" checked> ${esc(x.nome)}${x.visitante ? ' <small>(visitante)</small>' : ''}</label>`).join('')}</div></div>`
-        : `<div class="f full"><label for="ef_nm">Nomes dos acompanhantes <small>(N/A se for só o solicitante)</small></label><input id="ef_nm" value="${esc(r.nomes || 'N/A')}"></div>`}`}
+        : `<div class="f full" id="ef_nmw" ${(Number(r.pax) || 1) > 1 ? '' : 'hidden'}><label for="ef_nm">Nomes dos acompanhantes</label><input id="ef_nm" value="${esc(/^n\/?a$/i.test(r.nomes || '') ? '' : r.nomes || '')}" placeholder="Ex.: Maria Santos, José Lima"></div>`}`}
     </div>
     <div id="ef_msg"></div>
     <div class="modal-acts"><button class="btn" id="ef_x">Voltar</button><button class="btn green" id="ef_ok">Salvar alterações</button></div>`);
   $('#ef_x').onclick = () => openDetalhe(r.id);
+  if ($('#ef_nmw')) $('#ef_pax').oninput = () => { $('#ef_nmw').hidden = Math.round(Number($('#ef_pax').value)) <= 1; };
   $('#ef_ok').onclick = () => {
     const msg = $('#ef_msg');
     const antes = { cc: r.cc, pax: r.pax, nomes: r.nomes, acomp: JSON.stringify(r.acomp || []) };
@@ -1547,7 +1553,7 @@ async function openEditarFac(id) {
         acomp = fica.length ? fica : undefined;
         nomes = fica.length ? fica.map((x) => x.nome).join(', ') : 'N/A';
       } else {
-        nomes = $('#ef_nm').value.trim() || 'N/A';
+        nomes = pax > 1 ? $('#ef_nm').value.trim() || 'N/A' : 'N/A';
         if (pax > 1 && /^n\/?a$/i.test(nomes)) { msg.innerHTML = `<div class="msg-box bad">São ${pax} passageiros: informe os nomes dos acompanhantes.</div>`; return; }
       }
     }
