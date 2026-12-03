@@ -531,7 +531,7 @@ def _validar(u, antigo, novo, s):
                 if quando >= agora() or quando < agora() - timedelta(days=RETRO_DIAS):
                     raise Recusa(f'Viagem retroativa: informe quando a viagem aconteceu (até {RETRO_DIAS} dias atrás).')
                 r['retro'] = {'motivo': rt['motivo'], 'registrado': agora().strftime('%d/%m/%Y %H:%M')}
-            if r.get('tipo') == 'inter' or r.get('retro'):
+            if r.get('tipo') == 'inter':  # só a intermunicipal passa pelo gestor; avulsa na cidade/moto vai direto ao Facilities
                 if not chefe.get('email'):
                     raise Recusa('Quem vai viajar não tem gestor (liderança) cadastrado para aprovar. Fale com a TI.')
                 r['status'] = 'gestor'

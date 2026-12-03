@@ -49,8 +49,8 @@ const AD_GESTORES = {
 };
 const gestorDe = (cc) => { const g = AD_GESTORES[String(cc || '').slice(0, 4)] || ['Gestor imediato', 'gestor']; return { nome: g[0], email: `${g[1]}@natulab.com.br` }; };
 // Aprovação do gestor imediato: somente táxi intermunicipal (decisão do dono, 16/11).
-// Viagem retroativa (já realizada: fora do expediente ou emergência) sempre passa pela aprovação do gestor.
-const precisaGestor = (r) => r.tipo === 'inter' || !!r.retro;
+// Avulsa (na cidade ou moto) vai direto ao Facilities; só a intermunicipal (inclusive retroativa) passa pelo gestor.
+const precisaGestor = (r) => r.tipo === 'inter';
 const RETRO_MOTIVOS = ['Fora do expediente', 'Emergência'];
 const RETRO_DIAS = 45;
 const retroTxt = (r) => (r.retro ? `Viagem retroativa — ${r.retro.motivo}` : '');
@@ -1292,7 +1292,7 @@ function openAvulsa() {
     <h3>Solicitação avulsa</h3>
     <p class="sub">Táxi na cidade, intermunicipal ou moto táxi.</p>
     <form class="form-grid">
-      <div class="f full"><label class="check"><input type="checkbox" id="rtr"> <span><b>Viagem já realizada (retroativa)</b> — fora do expediente ou emergência. Vai para a aprovação do gestor e depois para o Facilities contabilizar.</span></label></div>
+      <div class="f full"><label class="check"><input type="checkbox" id="rtr"> <span><b>Viagem já realizada (retroativa)</b> — fora do expediente ou emergência. Vai para o Facilities contabilizar (a intermunicipal passa antes pela aprovação do gestor).</span></label></div>
       <div class="f full" id="rtrm" hidden><label for="rtmo">Motivo da viagem retroativa</label><select id="rtmo"><option value="">Escolha…</option>${RETRO_MOTIVOS.map((m) => `<option>${esc(m)}</option>`).join('')}</select></div>
       ${campoSolicitante()}
       <div class="f full"><label for="tp">Tipo</label><select id="tp">
@@ -1324,7 +1324,7 @@ function openAvulsa() {
     document.querySelectorAll('.c-carro').forEach((e) => { e.hidden = moto; });
     $('#hrl').textContent = moto ? 'Horário de retirada' : 'Horário de embarque';
     const retro = $('#rtr').checked;
-    $('#gnote').hidden = $('#tp').value !== 'inter' && !retro;
+    $('#gnote').hidden = $('#tp').value !== 'inter';
     $('#rtrm').hidden = !retro;
     document.querySelectorAll('.ret-box').forEach((e) => { if (retro) e.hidden = true; }); // retroativa: cada trecho é um registro
     $('#tp').querySelector('option[value="moto"]').disabled = retro;
@@ -1749,7 +1749,7 @@ function renderPainel(page) {
       det: `<ul class="cf-pess"><li><b>${esc(r.id)}</b><span>${esc(r.nome)}</span><small>${esc(r.cc)}</small>${r.perna ? `<span class="tag">${pernaTxt(r)} · ${esc(r.par)}</span>` : ''}</li>
           ${r.bv ? `<li><span><b>${esc(bvTxt(r))}</b> — veículo e motorista ficam reservados ~${fmtMin(durOf(r))}</span></li>` : ''}
           <li><small>Justificativa:</small><span class="cf-just">${esc(r.just)}</span></li></ul>
-        ${r.retro ? `<div class="cf-info"><span class="cf-alerta">${esc(retroTxt(r))} · aprovada pelo gestor. Ao confirmar, entra como realizada; informe o valor em Viagens.</span></div>` : ''}
+        ${r.retro ? `<div class="cf-info"><span class="cf-alerta">${esc(retroTxt(r))}${r.tipo === 'inter' ? ' · aprovada pelo gestor' : ''}. Ao confirmar, entra como realizada; informe o valor em Viagens.</span></div>` : ''}
         ${r.excecao ? '<div class="cf-info"><span class="cf-alerta">Pedido fora do prazo mínimo — requer autorização excepcional.</span></div>' : ''}`,
       acts: `${selMot(t, driverOptions(t, r.data, r.hora, [r.id], durOf(r)), vehicleOptions(t, r.pax, 0, r.data, r.hora, [r.id], durOf(r)))}
         <button class="cf-rec no-a" type="button">Recusar</button><button class="cf-ok ok-a" type="button">${ico('check', 15)} ${r.tipo === 'moto' ? 'Aprovar e gerar OS' : r.retro ? 'Registrar como realizada' : 'Confirmar'}</button>`,
@@ -3804,7 +3804,7 @@ function renderAprovacoes(page) {
     </article>`;
   shell(page, `
     <div class="pg-head"><div><nav class="crumb"><span>Gestão</span>${ico('right', 12)}<b>Aprovações</b></nav>
-      <h1>Aprovações</h1><p>Viagens intermunicipais e retroativas de quem tem você como aprovador. Você também pode aprovar pelo botão do e-mail.</p></div>
+      <h1>Aprovações</h1><p>Viagens intermunicipais (inclusive retroativas) de quem tem você como aprovador. Você também pode aprovar pelo botão do e-mail.</p></div>
       <div class="mini-kpis"><div class="mk warn"><small>Aguardando você</small><b>${pend.length}</b></div>
         <div class="mk"><small>Aprovadas</small><b>${dec.filter((r) => r.aprov.ok).length}</b></div>
         <div class="mk"><small>Reprovadas</small><b>${dec.filter((r) => !r.aprov.ok).length}</b></div></div></div>
