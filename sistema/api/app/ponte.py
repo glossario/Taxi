@@ -929,7 +929,7 @@ def assinar_microsoft(request: Request, tok: str = ''):
 
 
 def _pagina_assinatura(i='', erro=''):
-    msg = json.dumps({'tipo': 'mobilab-assinatura', 'id': i, 'erro': erro})
+    msg = json.dumps({'tipo': 'mobilab-assinatura', 'id': i, 'erro': erro}).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
     txt = escape(erro or 'Identidade confirmada. Esta janela vai fechar.')
     return HTMLResponse(f"""<!doctype html><meta charset="utf-8"><title>Assinatura · Mobilab</title>
 <body style="font-family:system-ui,sans-serif;padding:24px;color:#1f2937"><p>{txt}</p>
@@ -1317,6 +1317,9 @@ def _foto_ao_vivo(e):
     return r
 
 
+_RE_EMAIL_FOTO = re.compile(r"[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}")
+
+
 @rota.get('/api/foto')
 def foto_pessoa(request: Request, e: str = ''):
     """Foto de perfil cadastrada na conta Microsoft da pessoa (se ela tiver). Sem foto, a tela mostra as iniciais."""
@@ -1324,7 +1327,7 @@ def foto_pessoa(request: Request, e: str = ''):
         return Response(status_code=401)
     e = (e or '').strip().lower()
     sem = Response(status_code=404, headers={'Cache-Control': 'no-store'})
-    if '@' not in e or len(e) > 200:
+    if len(e) > 200 or not _RE_EMAIL_FOTO.fullmatch(e):
         return sem
     r = _foto_ao_vivo(e)
     if not r:  # a própria pessoa: a foto lida no login com a conta Microsoft (vale mesmo sem a permissão acima)

@@ -199,10 +199,10 @@ def escape_txt(t):
 def foto_app(email):
     """Foto de perfil de qualquer pessoa (permissão de aplicativo User.Read.All). Procura pelo UPN e, se não achar, pelo e-mail."""
     tk = _token_app()
-    r = _foto(f'{GRAPH}/users/{urllib.parse.quote(email)}', tk)
+    r = _foto(f'{GRAPH}/users/{urllib.parse.quote(email, safe="")}', tk)
     if r:
         return r
-    filtro = urllib.parse.quote(f"mail eq '{email}'")
+    filtro = urllib.parse.quote("mail eq '{}'".format(email.replace("'", "''")), safe='')
     try:
         j = _pedir(f'{GRAPH}/users?$filter={filtro}&$select=id', token=tk)
     except ErroEntra as ex:

@@ -584,7 +584,7 @@ function shell(page, content) {
   $('#umenu').onclick = () => { const m = $('#menu'); m.hidden = !m.hidden; $('#umenu').setAttribute('aria-expanded', String(!m.hidden)); };
   $('#umexib').onclick = () => { $('#menu').hidden = true; openExibicao(); };
   $('#logout').onclick = () => {
-    if (window.MOBILAB_API) { fetch('/sair').finally(() => { location.hash = ''; location.reload(); }); return; }
+    if (window.MOBILAB_API) { fetch('/sair', { method: 'POST' }).finally(() => { location.hash = ''; location.reload(); }); return; }
     audit('Logout', S.user.email); S.user = null; save(); location.hash = ''; route();
   };
   if ($('#reset')) $('#reset').onclick = () => { if (confirm('Restaurar os dados de exemplo da simulação?')) { const u = S.user; S = seed(); S.user = u; save(); route(); toast('Dados de exemplo restaurados.'); } };

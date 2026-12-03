@@ -68,6 +68,15 @@ CSP_SPA = _CSP_BASE + "script-src 'self'"
 CSP_PAGINAS = _CSP_BASE + "script-src 'self' 'unsafe-inline'"
 _ORIGENS = {urlsplit(config.APP_URL).netloc.lower()}
 _METODOS_GRAVAM = ('POST', 'PUT', 'PATCH', 'DELETE')
+LIMITE_GRAVACAO = 5 * 1024 * 1024  # 5 MB: bem acima do uso real; evita travar o servidor com envio gigante
+
+
+def _tamanho_ok(request: Request):
+    """Gravação precisa dizer o tamanho (navegadores sempre dizem) e caber no limite."""
+    n = request.headers.get('content-length')
+    if n is None:
+        return 'transfer-encoding' not in request.headers  # envio "em pedaços" sem tamanho declarado: recusado
+    return n.isdigit() and int(n) <= LIMITE_GRAVACAO
 
 
 def _origem_ok(request: Request):
@@ -88,6 +97,8 @@ def _origem_ok(request: Request):
 async def _cabecalhos(request: Request, call_next):
     if request.method in _METODOS_GRAVAM and not _origem_ok(request):
         return JSONResponse({'erro': 'Pedido recusado: origem não autorizada.'}, status_code=403)
+    if request.method in _METODOS_GRAVAM and not _tamanho_ok(request):
+        return JSONResponse({'erro': 'Envio grande demais.'}, status_code=413)
     resp = await call_next(request)
     resp.headers['X-Content-Type-Options'] = 'nosniff'
     resp.headers['X-Frame-Options'] = 'DENY'
@@ -175,7 +186,7 @@ def pagina(titulo, corpo, u=None, largo=False, aba='', pend=0):
             links.append(('aprov', '/aprovacoes', f'Aprovações{f"<span class=n>{pend}</span>" if pend else ""}'))
         nav = ''.join(f'<a class="{"on" if k == aba else ""}" href="{h}">{t}</a>' for k, h, t in links)
         topo = (f'<div class="apv-top">{marca}<nav class="nav">{nav}</nav>'
-                f'<span>{esc(u["nome"])} · {esc(u["perfil"])} · <a href="/sair">Sair</a></span></div>')
+                f'<span>{esc(u["nome"])} · {esc(u["perfil"])} · <form method="post" action="/sair" style="display:inline"><button type="submit" style="all:unset;cursor:pointer;color:inherit;text-decoration:underline">Sair</button></form></span></div>')
     else:
         topo = f'<div class="apv-top">{marca}<span>{esc(titulo)}</span></div>'
     return HTMLResponse(f"""<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -271,6 +282,12 @@ def fazer_login(request: Request, usuario: str = Form(''), senha: str = Form('')
 
 
 @app.get('/sair')
+def sair_link(request: Request):
+    # Sair só pelo botão (POST): um link ou imagem em outro site não derruba a sessão de ninguém.
+    return RedirectResponse('/', status_code=303)
+
+
+@app.post('/sair')
 def sair(request: Request):
     u = request.session.get('u')
     if u:
