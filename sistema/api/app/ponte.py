@@ -487,6 +487,7 @@ EDITA_ANTES = ('gestor', 'analise', 'reagendada')  # centro de custo e passageir
 EDITA_SO_CC = ('confirmada', 'andamento', 'concluida', 'naorealizada')  # depois de confirmada: só o centro de custo
 RETRO_MOTIVOS = ('Fora do expediente', 'Emergência')
 RETRO_DIAS = 45
+JUST_MAX = 400  # caracteres da justificativa
 
 
 def _validar(u, antigo, novo, s):
@@ -499,6 +500,8 @@ def _validar(u, antigo, novo, s):
         r['assinaturas'] = list((o or {}).get('assinaturas') or [])  # só o servidor grava assinaturas
         _cobranca_cancelamento(r, o)
         if o is None:  # pedido novo
+            if len(str(r.get('just') or '')) > JUST_MAX:
+                raise Recusa(f'A justificativa pode ter no máximo {JUST_MAX} caracteres.')
             chefe = u.get('gestor') or {}
             dono = str(r.get('email', '')).lower()
             if dono == u['email']:

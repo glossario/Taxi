@@ -1746,3 +1746,5 @@ a.cf-k:hover > .ico { color: var(--green-dark); }
 .vj-hd { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
 .vj-hd .vj-data { margin-top: 0; }
 @media (max-width: 600px) { .vj-hd { align-items: stretch; width: 100%; } }
+.js-cont { display: block; text-align: right; font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+.js-cont.cheio { color: var(--red); font-weight: 700; }

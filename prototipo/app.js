@@ -332,7 +332,15 @@ const app = () => $('#app');
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => { t.hidden = true; }, 3200); }
 function openModal(html, largo) { const m = $('#modal'); delete m.dataset.fixo; $('.modal-card', m).classList.toggle('mc-largo', !!largo); $('.modal-card', m).innerHTML = html; m.hidden = false; }
 // Campo obrigatório: marca required e o CSS põe o asterisco vermelho no rótulo do campo
-function obrigatorios(ids) { ids.forEach((s) => { const e = $(s); if (e) { e.required = true; const f = e.closest('.f'); if (f) f.classList.add('obr'); } }); document.querySelectorAll('#modal .ret-box').forEach((b) => b.classList.add('obr'));
+// Justificativa: até 400 caracteres (o servidor também recusa acima disso)
+const JUST_MAX = 400;
+function contadorJust() {
+  const e = $('#js'), c = $('#jsc'); if (!e || !c) return;
+  const up = () => { const n = e.value.length; c.textContent = `${n}/${JUST_MAX}`; c.classList.toggle('cheio', n >= JUST_MAX); };
+  e.addEventListener('input', up); up();
+}
+function obrigatorios(ids) {
+  setTimeout(contadorJust, 0); ids.forEach((s) => { const e = $(s); if (e) { e.required = true; const f = e.closest('.f'); if (f) f.classList.add('obr'); } }); document.querySelectorAll('#modal .ret-box').forEach((b) => b.classList.add('obr'));
   $('#modal').dataset.fixo = '1'; // formulário de solicitação: só fecha em Cancelar ou Enviar (clicar fora ou Esc não fecha)
 }
 function closeModal() { $('#modal').hidden = true; }
@@ -1148,7 +1156,7 @@ function openSlot(data, hora, preset) {
         <input id="nm" type="hidden" value="${esc(p.acomp.map((x) => x.nome).join(', '))}"></div>`
       : `<div class="f full" id="nmw" ${(Number(p.pax) || 1) > 1 ? '' : 'hidden'}><label for="nm">Nomes dos acompanhantes</label><input id="nm" value="${esc(/^n\/?a$/i.test(p.nomes || '') ? '' : p.nomes || '')}" placeholder="Ex.: Maria Santos, José Lima" required></div>`}
       ${p.carga ? `<div class="f full"><label>Carga no porta-malas</label><input readonly value="${esc(p.carga)}"></div>` : ''}
-      <div class="f full"><label for="js">Justificativa</label><textarea id="js" placeholder="Motivo do deslocamento">${esc(p.just || '')}</textarea></div>
+      <div class="f full"><label for="js">Justificativa</label><textarea id="js" maxlength="${JUST_MAX}" placeholder="Motivo do deslocamento">${esc((p.just || '').slice(0, JUST_MAX))}</textarea><small class="js-cont" id="jsc"></small></div>
       ${retornoHtml('grade')}
     </form>
     <div id="sfmsg"></div>
@@ -1316,7 +1324,7 @@ function openAvulsa() {
       <div class="f c-moto" hidden><label for="mv">Quantidade de volumes</label><input id="mv" type="number" min="1" max="20" value="1"></div>
       <div class="f c-moto" hidden><label for="mt2">Tamanho</label><select id="mt2">${Object.entries(ITEM_TAM).map(([k, t]) => `<option value="${k}">${t.l}</option>`).join('')}</select></div>
       <div class="f full c-moto" hidden><label for="mr">Quem recebe no destino?</label><input id="mr" placeholder="Nome ou setor de quem recebe"></div>
-      <div class="f full c-tipo" hidden><label for="js">Justificativa</label><textarea id="js"></textarea></div>
+      <div class="f full c-tipo" hidden><label for="js">Justificativa</label><textarea id="js" maxlength="${JUST_MAX}"></textarea><small class="js-cont" id="jsc"></small></div>
       <div class="f full" id="gnote" hidden><div class="msg-box warn" style="margin:0">Este pedido precisa da <b>aprovação de <span id="gnome">${esc(chefeDe().nome || 'sua liderança')}</span></b> (líder, coordenador, gerente ou diretor acima de quem vai viajar) antes de ir para o Facilities.</div></div>
       <div class="f full" id="exc" hidden><label class="check"><input type="checkbox" id="exck"> <span>Solicitar como <b>exceção</b> ao prazo (requer autorização do Facilities — DEC-12)</span></label></div>
     </form>
