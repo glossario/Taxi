@@ -68,6 +68,9 @@ CSP_SPA = _CSP_BASE + "script-src 'self'"
 CSP_PAGINAS = _CSP_BASE + "script-src 'self' 'unsafe-inline'"
 _ORIGENS = {urlsplit(config.APP_URL).netloc.lower()}
 _METODOS_GRAVAM = ('POST', 'PUT', 'PATCH', 'DELETE')
+# HSTS: o navegador só abre o Mobilab por HTTPS (nem tenta HTTP), contra interceptação em Wi-Fi.
+# Só com HTTPS ligado (COOKIE_SEGURO=1 e APP_URL https). 30 dias; subir para 1 ano quando o servidor interno estiver estável.
+HSTS = 'max-age=2592000' if config.COOKIE_SEGURO and config.APP_URL.startswith('https://') else ''
 LIMITE_GRAVACAO = 5 * 1024 * 1024  # 5 MB: bem acima do uso real; evita travar o servidor com envio gigante
 
 
@@ -103,6 +106,8 @@ async def _cabecalhos(request: Request, call_next):
     resp.headers['X-Content-Type-Options'] = 'nosniff'
     resp.headers['X-Frame-Options'] = 'DENY'
     resp.headers['Referrer-Policy'] = 'no-referrer'  # o token do link de aprovação não vaza para outros sites
+    if HSTS:
+        resp.headers['Strict-Transport-Security'] = HSTS
     if resp.headers.get('content-type', '').startswith('text/html') and 'content-security-policy' not in resp.headers:
         resp.headers['Content-Security-Policy'] = CSP_SPA if request.url.path == '/' else CSP_PAGINAS
     return resp
