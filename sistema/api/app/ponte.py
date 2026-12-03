@@ -722,6 +722,7 @@ REGISTROS = {  # parte dos dados: (nome do registro, criado, alterado, excluído
     'motoristas': ('Motorista', 'cadastrado', 'alterado', 'removido'),
     'grade': ('Horário da grade', 'criado', 'alterado', 'removido'),
     'tarifas': ('Tarifa', 'criada', 'alterada', 'removida'),
+    'extras': ('Valor da viagem', 'informado', 'alterado', 'removido'),  # valor da corrida e acréscimos (custos por setor)
 }
 # Dados da solicitação: mudar depois de gravado exige motivo. Os demais campos são passos do fluxo
 # (status, veículo, motorista, aprovação...) e a própria ação já é o registro do porquê.
@@ -779,6 +780,8 @@ def exigencias(u, antigo, novo, mud):
             continue
         if m['parte'] == 'reqs' and m['tipo'] == 'alterado' and (m['campo'] not in DADOS_REQ or m['ref'] in com_motivo):
             continue
+        if m['parte'] == 'extras' and m['tipo'] == 'alterado' and m['antes'] in (None, ''):
+            continue  # valor informado pela 1ª vez; corrigir ou remover um valor já lançado pede motivo
         pede_motivo.append(f"{m['acao']} {m['ref']}" + (f" · {m['campo']}: {_curto(m['antes'])} → {_curto(m['depois'])}" if m['campo'] else ''))
     velhos = {r.get('id'): r for r in (antigo or {}).get('reqs', [])}
     assinar = []

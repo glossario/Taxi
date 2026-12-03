@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import re
 import secrets
+from urllib.parse import urlsplit
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from html import escape as esc
@@ -58,12 +59,41 @@ if PROTO.exists():
     app.mount('/prototipo', StaticFiles(directory=PROTO, html=True), name='prototipo')
 
 
+# CSP: o navegador só executa scripts vindos do próprio Mobilab. Nas telas principais (SPA) nem script embutido roda,
+# então um texto malicioso que escape para o HTML não vira código. As páginas simples do servidor (login clássico,
+# link de aprovação, janela de assinatura) têm scripts embutidos pequenos e usam a regra com 'unsafe-inline'.
+_CSP_BASE = ("default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; "
+             "img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; ")
+CSP_SPA = _CSP_BASE + "script-src 'self'"
+CSP_PAGINAS = _CSP_BASE + "script-src 'self' 'unsafe-inline'"
+_ORIGENS = {urlsplit(config.APP_URL).netloc.lower()}
+_METODOS_GRAVAM = ('POST', 'PUT', 'PATCH', 'DELETE')
+
+
+def _origem_ok(request: Request):
+    """Contra CSRF: gravações só de páginas do próprio Mobilab. Navegadores atuais dizem de onde veio o pedido em
+    Sec-Fetch-Site; nos antigos confere o Origin. Formulários do próprio site mandam Origin "null" (Referrer-Policy
+    no-referrer) e sem os cabeçalhos não é navegador: seguem (o cookie SameSite=Lax já barra POST de outro site)."""
+    sfs = request.headers.get('sec-fetch-site')
+    if sfs:
+        return sfs in ('same-origin', 'none')
+    o = request.headers.get('origin')
+    if not o or o == 'null':
+        return True
+    host = urlsplit(o).netloc.lower()
+    return host in _ORIGENS or host == (request.headers.get('host') or '').lower()
+
+
 @app.middleware('http')
 async def _cabecalhos(request: Request, call_next):
+    if request.method in _METODOS_GRAVAM and not _origem_ok(request):
+        return JSONResponse({'erro': 'Pedido recusado: origem não autorizada.'}, status_code=403)
     resp = await call_next(request)
     resp.headers['X-Content-Type-Options'] = 'nosniff'
     resp.headers['X-Frame-Options'] = 'DENY'
     resp.headers['Referrer-Policy'] = 'no-referrer'  # o token do link de aprovação não vaza para outros sites
+    if resp.headers.get('content-type', '').startswith('text/html') and 'content-security-policy' not in resp.headers:
+        resp.headers['Content-Security-Policy'] = CSP_SPA if request.url.path == '/' else CSP_PAGINAS
     return resp
 
 
@@ -283,8 +313,15 @@ def _arquivo(nome, tipo):
 def spa():
     html = (PROTO / 'index.html').read_text(encoding='utf-8')
     # Mesmo index do protótipo; só liga o modo servidor antes do app.js.
-    return HTMLResponse(html.replace('<script src="app.js"></script>', '<script>window.MOBILAB_API = true;</script><script src="/app.js"></script>')
+    return HTMLResponse(html.replace('<script src="app.js"></script>', '<script src="/modo-servidor.js"></script><script src="/app.js"></script>')
                         .replace('href="styles.css"', 'href="/styles.css"').replace('href="marca/', 'href="/prototipo/marca/'), headers={'Cache-Control': 'no-cache'})
+
+
+@app.get('/modo-servidor.js')
+def spa_modo():
+    # liga o modo servidor antes do app.js (arquivo à parte: a CSP das telas não aceita script embutido)
+    from fastapi.responses import Response
+    return Response('window.MOBILAB_API = true;\n', media_type='application/javascript; charset=utf-8', headers={'Cache-Control': 'no-cache'})
 
 
 @app.get('/app.js')
