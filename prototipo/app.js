@@ -1680,13 +1680,33 @@ function renderPainel(page) {
   const sep = '<i class="s"></i>';
   const nomes = (rs) => [...new Set(rs.map((r) => r.nome))].join(', ');
   const idsTxt = (rs) => (rs.length === 1 ? rs[0].id : `${rs[0].id} +${rs.length - 1}`);
-  const card = ({ key, attr, bad, hora, data, rota, meta, chips = '', det, acts, q }) => `
+  // Centro de custo (editável) e justificativa sempre à vista: o Facilities ajusta e confirma sem abrir a solicitação.
+  if (window.MOBILAB_API && !CCSAP && !P.ccPedido) { P.ccPedido = true; carregarCCSAP().then(() => { if ((location.hash || '').includes('painel')) route(); }); }
+  const ccLista = (CCSAP && CCSAP.lista) || [];
+  const ccSel = (r) => {
+    const atual = ccCod(ccChave(r));
+    if (!ccLista.length) return `<b>${esc(r.cc || '—')}</b>`;
+    return `<select class="cf-cc" data-id="${esc(r.id)}" data-orig="${esc(ccLista.some((c) => c.cod === atual) ? atual : '')}" aria-label="Centro de custo de ${esc(r.id)}">${ccLista.some((c) => c.cod === atual) ? '' : `<option value="">${esc(r.cc || '—')}</option>`}${ccLista.map((c) => `<option value="${esc(c.cod)}" ${c.cod === atual ? 'selected' : ''}>${esc(c.cod)} – ${esc(c.nome)}</option>`).join('')}</select>`;
+  };
+  const quick = (rs) => `<div class="cf-q">${rs.map((r) => `<div class="cf-qr">${rs.length > 1 ? `<b class="cf-qid">${esc(r.id)} · ${esc(r.nome)}</b>` : ''}
+      <label class="cf-qcc"><small>Centro de custo</small>${ccSel(r)}</label>
+      <span class="cf-qj"><small>Justificativa</small><span>${esc(r.just || '—')}</span></span></div>`).join('')}</div>`;
+  // aplica as trocas de centro de custo feitas no cartão (junto com a confirmação)
+  const aplicarCC = (g) => g.querySelectorAll('.cf-cc').forEach((sel) => {
+    if (!sel.value || sel.value === sel.dataset.orig) return;
+    const r = S.reqs.find((x) => x.id === sel.dataset.id); if (!r) return;
+    const antes = r.cc;
+    r.cc = `${sel.value} – ${(CCSAP && CCSAP.nome[sel.value]) || ''}`.trim(); r.ccFac = true;
+    audit('Alterada pelo Facilities', r.id, `CC ${antes || '—'}`, `CC ${r.cc}`);
+  });
+  const card = ({ key, attr, bad, hora, data, rota, meta, chips = '', quickRs, det, acts, q }) => `
     <article class="cf${bad ? ' bad' : ''}${abertos.has(key) ? ' on' : ''}" ${attr} data-ck="${esc(key)}" data-q="${esc(q.toLowerCase())}">
       <div class="cf-top">
         <span class="cf-hora"><b>${esc(hora)}</b><small>${dataCurta(data)}</small></span>
         <span class="cf-tt"><b class="cf-rota">${rota}</b><span class="cf-meta">${meta}</span></span>
         <span class="cf-pills">${chips}<span class="cf-pill"><i></i>Pendente</span></span>
       </div>
+      ${quickRs ? quick(quickRs) : ''}
       <div class="cf-det">${det}</div>
       <div class="cf-bar">
         <button class="cf-ver" type="button" aria-expanded="${abertos.has(key)}">${abertos.has(key) ? 'Ocultar detalhes' : 'Ver detalhes'} ${ico('down', 14)}</button>
@@ -1712,6 +1732,7 @@ function renderPainel(page) {
       key: `g:${k}`, attr: `data-k="${esc(k)}"`, bad: !anyVeh, hora, data, rota: rotaHtml(pares),
       meta: `<span class="id">${esc(idsTxt(rs))}</span><em>${esc(nomes(rs))}</em>${sep}<span>${ico('users', 13)} ${pax} ${pax === 1 ? 'passageiro' : 'passageiros'}</span>${sep}<span>${ico('mala', 13)} ${esc(bag1)}</span>`,
       chips: (rs.length > 1 ? `<span class="cf-pill g"><i></i>Grupo: ${esc(setores.join(' + '))}</span>` : '') + (!anyVeh ? '<span class="cf-pill r"><i></i>Sem veículo</span>' : ''),
+      quickRs: rs,
       det: `<ul class="cf-pess">${rs.map((r) => `<li><b>${esc(r.id)}</b><span>${esc(r.nome)}</span><small>${esc(r.cc)}</small><small>${esc(siteName(r.origem))} → ${esc(siteName(r.destino))} · ${r.pax} pax · ${esc(bagCurto(r))}</small>${r.perna ? `<span class="tag">${pernaTxt(r)} · ${esc(r.par)}</span>` : ''}</li>`).join('')}</ul>
         <div class="cf-info"><span>Total: <b>${pax} ${pax === 1 ? 'passageiro' : 'passageiros'}</b></span><span>Bagagem: <b>${esc(bagsTxt)}</b></span><span>Veículo indicado: <b>${pax > CAP_PADRAO ? `Spin (passou de ${CAP_PADRAO})` : `carro de ${CAP_PADRAO} vagas`}</b></span></div>`,
       acts: anyVeh ? `${selMot('carro', driverOptions('carro', data, hora, ids), vehicleOptions('carro', pax, bagPts, data, hora, ids))}
@@ -1733,6 +1754,7 @@ function renderPainel(page) {
       key: `m:${ids.join('+')}`, attr: `data-m="${i}"`, hora: saida, data: c.data, rota: rotaHtml([[siteName(c.origem), siteName(c.destino)]]),
       meta: `<span class="id">${esc(idsTxt(c.rs))}</span><em>${esc(nomes(c.rs))}</em>${sep}<span>${ico('clip', 13)} ${c.rs.length} ${varios ? 'envios' : 'envio'}</span>${sep}<span>Carga ${c.pts}/${MOTO_CARGA} pts</span>`,
       chips: (varios ? `<span class="cf-pill g"><i></i>${c.rs.length} envios em 1 viagem</span>` : '') + (c.rs.some((r) => r.excecao) ? '<span class="cf-pill r"><i></i>Fora do prazo</span>' : ''),
+      quickRs: c.rs,
       det: `<ul class="cf-pess">${c.rs.map((r) => `<li><b>${esc(r.id)}</b><span>${esc(r.hora)} · ${esc(r.nome)}</span><small>${esc(r.cc)}</small><small>${esc(resumo(r))} → recebe: ${esc(r.recebedor)}</small>${r.excecao ? '<em class="cf-x">fora do prazo</em>' : ''}
           ${varios ? `<button class="cf-lnk rx" type="button" data-id="${esc(r.id)}">Recusar este</button>` : ''}</li>`).join('')}</ul>
         <div class="cf-info"><span>Carga: <b>${c.pts}/${MOTO_CARGA} pts</b></span>${varios ? `<span>Pedidos entre <b>${horas[0]}</b> e <b>${saida}</b> — a saída é o horário mais tarde, para todos os itens estarem prontos</span>` : ''}</div>`,
@@ -1752,9 +1774,9 @@ function renderPainel(page) {
       key: `a:${r.id}`, attr: `data-id="${esc(r.id)}"`, hora: r.hora, data: r.data, rota: rotaHtml([[siteName(r.origem), siteName(r.destino)]]),
       meta: `<span class="id">${esc(r.id)}</span><em>${esc(r.nome)}</em>${sep}<span>${ico('users', 13)} ${r.pax} ${r.pax === 1 ? 'passageiro' : 'passageiros'}</span>${sep}<span>${ico('mala', 13)} ${esc(bagCurto(r))}</span>`,
       chips: `<span class="cf-pill n"><i></i>${esc(TIPOS[r.tipo])}</span>${r.bv ? '<span class="cf-pill g"><i></i>Bate-volta</span>' : ''}${r.excecao ? '<span class="cf-pill r"><i></i>Fora do prazo</span>' : ''}${r.retro ? '<span class="cf-pill r"><i></i>Retroativa</span>' : ''}`,
+      quickRs: [r],
       det: `<ul class="cf-pess"><li><b>${esc(r.id)}</b><span>${esc(r.nome)}</span><small>${esc(r.cc)}</small>${r.perna ? `<span class="tag">${pernaTxt(r)} · ${esc(r.par)}</span>` : ''}</li>
-          ${r.bv ? `<li><span><b>${esc(bvTxt(r))}</b> — veículo e motorista ficam reservados ~${fmtMin(durOf(r))}</span></li>` : ''}
-          <li><small>Justificativa:</small><span class="cf-just">${esc(r.just)}</span></li></ul>
+          ${r.bv ? `<li><span><b>${esc(bvTxt(r))}</b> — veículo e motorista ficam reservados ~${fmtMin(durOf(r))}</span></li>` : ''}</ul>
         ${r.retro ? `<div class="cf-info"><span class="cf-alerta">${esc(retroTxt(r))}${r.tipo === 'inter' ? ' · aprovada pelo gestor' : ''}. Ao confirmar, entra como realizada; informe o valor em Viagens.</span></div>` : ''}
         ${r.excecao ? '<div class="cf-info"><span class="cf-alerta">Pedido fora do prazo mínimo — requer autorização excepcional.</span></div>' : ''}`,
       acts: `${selMot(t, driverOptions(t, r.data, r.hora, [r.id], durOf(r)), vehicleOptions(t, r.pax, 0, r.data, r.hora, [r.id], durOf(r)))}
@@ -1838,6 +1860,7 @@ function renderPainel(page) {
       const h = $('.sh', g).value, v = $('.sv', g).value, d = $('.sd', g).value;
       if (!v || !d || $('.sv', g).selectedOptions[0]?.disabled || $('.sd', g).selectedOptions[0]?.disabled) { toast('Selecione moto e motociclista disponíveis.'); return; }
       if (busy('veiculo', v, c.data, h, ids) || busy('motorista', d, c.data, h, ids)) { toast('Conflito de agenda da moto/motociclista.'); return; }
+      aplicarCC(g);
       const os = newOsId();
       c.rs.forEach((r) => {
         if (r.hora !== h) {
@@ -1866,6 +1889,7 @@ function renderPainel(page) {
       const ids = rs.map((r) => r.id);
       if (!v || !d || $('.sv', g).selectedOptions[0]?.disabled || $('.sd', g).selectedOptions[0]?.disabled) { toast('Selecione veículo e motorista disponíveis.'); return; }
       if (busy('veiculo', v, data, hora, ids) || busy('motorista', d, data, hora, ids)) { toast('Conflito de agenda de veículo/motorista.'); return; }
+      aplicarCC(g);
       rs.forEach((r) => { r.status = 'confirmada'; r.veiculo = v; r.motorista = d; audit('Confirmada', r.id, 'Em análise', `${veic(v).nome} · ${mot(d).nome}${rs.length > 1 ? ` · grupo ${ids.join('+')}` : ''}`); });
       emailConfirmacao({ rs, data, hora, veiculo: v, motorista: d, tipo: rs[0].tipo }, false);
       // se já existia viagem enviada no mesmo carro/horário, ela muda: exige reenvio
@@ -1880,6 +1904,7 @@ function renderPainel(page) {
     $('.ok-a', g).onclick = () => {
       const v = $('.sv', g).value, d = $('.sd', g).value;
       if (!v || !d || $('.sv', g).selectedOptions[0]?.disabled || $('.sd', g).selectedOptions[0]?.disabled) { toast('Selecione veículo e motorista disponíveis.'); return; }
+      aplicarCC(g);
       if (r.retro) { // já aconteceu: entra como realizada para o Facilities informar o valor e contabilizar
         Object.assign(r, { status: 'concluida', veiculo: v, motorista: d, wpp: nowStamp() });
         audit('Viagem retroativa registrada como realizada', r.id, 'Em análise', `${veic(v).nome} · ${mot(d).nome}`);
@@ -1896,6 +1921,7 @@ function renderPainel(page) {
     };
     $('.no-a', g).onclick = () => recusar([r]);
   });
+  document.querySelectorAll('.cf-cc').forEach((sel) => { sel.onchange = () => sel.classList.toggle('mud', !!sel.value && sel.value !== sel.dataset.orig); });
   ligarMotoristaVeiculo();
 }
 

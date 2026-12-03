@@ -1683,6 +1683,16 @@ a.cf-k:hover > .ico { color: var(--green-dark); }
 .cf-pess li b { color: var(--navy-ink); }
 .cf-pess li small { color: var(--muted); font-size: 12.5px; }
 .cf-just { font-style: italic; color: var(--ink); }
+.cf-q { display: grid; gap: 10px; padding: 0 24px 16px 134px; margin-top: -6px; }
+.cf-qr { display: grid; grid-template-columns: minmax(220px, 340px) 1fr; gap: 6px 24px; align-items: start; }
+.cf-qid { grid-column: 1 / -1; font-size: 12.5px; color: var(--navy-ink); }
+.cf-qcc, .cf-qj { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 13.5px; }
+.cf-qcc small, .cf-qj small { font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.cf-qcc b { font-weight: 600; color: var(--ink); }
+.cf-qj > span { color: var(--ink); font-style: italic; overflow-wrap: anywhere; }
+.cf-cc { height: 34px; width: 100%; border: 1px solid var(--line); border-radius: 8px; background: var(--white); font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); padding: 0 8px; cursor: pointer; }
+.cf-cc.mud { border-color: var(--green); background: var(--lime-soft); }
+@media (max-width: 720px) { .cf-q { padding-left: 24px; } .cf-qr { grid-template-columns: 1fr; } }
 .cf-x { font-style: normal; font-size: 12px; font-weight: 700; color: var(--red); }
 .cf-lnk { border: 0; background: none; font: inherit; font-size: 12px; color: var(--muted); text-decoration: underline; cursor: pointer; padding: 0; }
 .cf-lnk:hover { color: var(--red); }
