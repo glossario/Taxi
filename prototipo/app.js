@@ -476,6 +476,7 @@ const ICO = {
   cadastro: '<path d="M19 10.1A8.5 8.5 0 1 1 13.9 5"/><circle cx="11" cy="11" r="3"/><path d="M5.5 19.5c1-2.6 3-3.9 5.5-3.9s4.5 1.3 5.5 3.9"/><circle cx="18" cy="6" r="3.2"/><path d="M18 4.6v2.8M16.6 6h2.8"/>',
   sliders: '<path d="M3 6h2.5M10.5 6H21M3 12h10.5M18.5 12H21M3 18h4.5M12.5 18H21"/><circle cx="8" cy="6" r="2.5"/><circle cx="16" cy="12" r="2.5"/><circle cx="10" cy="18" r="2.5"/>',
   mala: '<rect x="5" y="7" width="14" height="13" rx="2"/><path d="M9 7V4.5h6V7M9 11v5M15 11v5"/>',
+  sair: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M15 8l4 4-4 4"/><path d="M19 12H9"/>',
   userplus: '<circle cx="10" cy="8" r="3.5"/><path d="M3 20c.8-3.8 3.6-5.8 7-5.8 1.4 0 2.7.3 3.8 1"/><path d="M18 14v6M15 17h6"/>',
 };
 const ico = (n, s = 18) => `<svg class="ico" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[n]}</svg>`;
@@ -558,8 +559,11 @@ function shell(page, content) {
           <span class="topo-pg">${esc(atual)}</span>
           <span class="spacer"></span>
           ${window.MOBILAB_API ? (Srv.teste ? '<span class="badge-sim">TESTE</span>' : '') : '<span class="badge-sim">SIMULAÇÃO</span>'}
-          <button class="icon-btn bell" id="bell" aria-label="Mensagens do Facilities${nNovas ? ` (${nNovas} novas)` : ''}" title="Mensagens do Facilities">${ico('bell', 18)}${nNovas ? `<span class="dot">${nNovas}</span>` : ''}</button>
           ${semLado ? eu : ''}
+          <button class="icon-btn bell${semLado ? ' topo-q' : ''}" id="bell" aria-label="Mensagens do Facilities${nNovas ? ` (${nNovas} novas)` : ''}" title="Mensagens do Facilities">${ico('bell', 18)}${nNovas ? `<span class="dot">${nNovas}</span>` : ''}</button>
+          ${semLado ? `<button class="icon-btn topo-q" id="tajudab" aria-label="Ajuda" title="Ajuda">${ico('info', 18)}</button>
+          <button class="icon-btn topo-q" id="texib" aria-label="Exibição: fonte, escala e brilho" title="Exibição">${ico('sliders', 18)}</button>
+          <button class="icon-btn topo-q" id="tsair" aria-label="Sair" title="Sair">${ico('sair', 18)}</button>` : ''}
         </header>
         <main>${content}</main>
       </div>
@@ -581,6 +585,11 @@ function shell(page, content) {
   $('#exib').onclick = (e) => { e.preventDefault(); fechaLado(); openExibicao(); };
   }
   $('#bell').onclick = openCaixa;
+  if ($('#tajudab')) { // Início: botões do topo (atalhos para Ajuda, Exibição e Sair do menu do usuário)
+    $('#tajudab').onclick = openAjuda;
+    $('#texib').onclick = openExibicao;
+    $('#tsair').onclick = () => $('#logout').click();
+  }
   $('#umenu').onclick = () => { const m = $('#menu'); m.hidden = !m.hidden; $('#umenu').setAttribute('aria-expanded', String(!m.hidden)); };
   $('#umexib').onclick = () => { $('#menu').hidden = true; openExibicao(); };
   $('#logout').onclick = () => {
@@ -3605,14 +3614,14 @@ function renderInicioTI(page) {
     <div class="ti-home">
       <div class="ti-tiles">${tiles.map(([k, l, ic, grp]) => `<a class="ti-tile" href="${k.startsWith('#') ? '#' : `#${k}`}" ${k === '#ajuda' ? 'id="tajuda"' : ''} title="${esc(grp)}">
           <span class="ti-ic g-${esc(grp.toLowerCase().replace(/[^a-z]/g, ''))}">${ico(ic, 26)}</span><b>${esc(l)}</b>${extra[k] ? `<span class="ti-badge">${esc(extra[k])}</span>` : ''}</a>`).join('')}</div>
-      <aside class="ti-brand lg-marca" aria-label="Natulab">
+      <aside class="ti-brand lg-marca" aria-label="Natulab"><div class="ti-quadro">
         <div class="lg-logo"><img src="${MARCA}natulab-logo.svg" alt="Natulab Farmacêutica"></div>
         <div class="lg-servicos">
           <p class="lg-frase">Táxi e Moto Táxi corporativo da Natulab.</p>
           <ul><li><b>Mobilab</b><small>Solicite, acompanhe e organize seus deslocamentos entre os sites.</small></li></ul>
         </div>
         <p class="lg-rodape escuro">Copyright © ${new Date().getFullYear()} Mobilab · Natulab · SAC 0800 730 7370</p>
-      </aside>
+      </div></aside>
     </div>`);
   const aj = $('#tajuda'); if (aj) aj.onclick = (e) => { e.preventDefault(); openAjuda(); };
 }
